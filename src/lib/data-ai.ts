@@ -2,6 +2,7 @@
 // the viewer), the background and the viewer (a content script in the data page). Nothing goes
 // through the page: the drawer asks the background, which relays to the viewer's content script.
 // Light on purpose: the viewer's content script imports it.
+import { setOwn } from "./utils/own";
 
 /** Drawer → background: the document the viewer shows (answered only while the drawer is open). */
 export const DATA_AI_CONTEXT = "devkit:data-ai:context";
@@ -126,9 +127,10 @@ export function sampleValue(value: unknown, opts: SampleOptions): unknown {
     const out: Record<string, unknown> = {};
     const entries = Object.entries(v as Record<string, unknown>);
     const keep = opts.maxKeys ?? entries.length;
-    for (const [k, x] of entries.slice(0, keep)) out[k] = walk(x, depth + 1);
+    // Own data properties: a "__proto__" key of the JSON stays a field (`out[k] =` would set the prototype).
+    for (const [k, x] of entries.slice(0, keep)) setOwn(out, k, walk(x, depth + 1));
     const more = entries.length - keep;
-    if (more > 0 && opts.markers) out["…"] = `${more} more member${more === 1 ? "" : "s"}`;
+    if (more > 0 && opts.markers) setOwn(out, "…", `${more} more member${more === 1 ? "" : "s"}`);
     return out;
   };
   return walk(value, 0);

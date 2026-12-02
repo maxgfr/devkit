@@ -13,6 +13,7 @@ import { capabilitiesOf, type StreamOutcome, streamAnswer } from "../lib/ai/run"
 import { AI_PREFS_KEY, aiStore } from "../lib/ai/settings";
 import { Button, Code, CopyButton, ErrorText, Notice } from "./components";
 import { useAsync } from "./hooks";
+import { SAFE_MARKDOWN_COMPONENTS } from "./markdown-components";
 
 /* Model */
 
@@ -58,7 +59,8 @@ export function Markdown({ text }: { text: string }) {
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
         components={{
-          a: ({ node: _n, ...props }) => <a {...props} target="_blank" rel="noreferrer" />,
+          // Links open on click only; images become text (`[image: alt]`): nothing in an answer loads by itself.
+          ...SAFE_MARKDOWN_COMPONENTS,
           // Wide tables scroll inside the answer instead of being cut by the panel's edge.
           table: ({ node: _n, ...props }) => (
             <div className="md-table">

@@ -78,6 +78,106 @@ export const RULES: Rule[] = [
   { id: "atob", severity: "report", pattern: /(?<![\w$.])atob\s*\(/g, on: "js" },
 ];
 
+/* `javascript:` spelled across pieces */
+
+// A string literal: double or single quoted, or a template literal (its `${…}` kept in the text).
+const STRING_LITERAL = String.raw`"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|\x60(?:[^\x60\\]|\\[\s\S])*\x60`;
+const OPERAND = String.raw`(?:${STRING_LITERAL}|[\w$]+(?:\.[\w$]+)*)`;
+/** Operands joined by `+`, a lone template literal, or a lone quoted literal with escapes. */
+const CHAIN = new RegExp(
+  String.raw`${OPERAND}(?:\s*\+\s*${OPERAND})+|\x60(?:[^\x60\\]|\\[\s\S])*\x60|"(?:[^"\\\n]|\\.)*\\(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*\\(?:[^'\\\n]|\\.)*'`,
+  "g",
+);
+const OPERAND_AT = new RegExp(OPERAND, "y");
+const JOINER = /\s*\+?\s*/y;
+const INTERPOLATION = /\$\{(?:[^{}]|\{[^{}]*\})*\}/g;
+const ESCAPE = /\\(?:x([0-9a-fA-F]{2})|u\{([0-9a-fA-F]+)\}|u([0-9a-fA-F]{4})|([\s\S]))/g;
+/** Stands for a variable or an interpolation in what a chain spells. */
+const HOLE = "\uE000";
+
+/** One character a chain spells: from which literal piece, and whether it was written as an escape. */
+interface Spelled {
+  ch: string;
+  piece: number;
+  escaped: boolean;
+}
+
+/** The characters a literal's source spells, escapes decoded. */
+function decodeLiteral(body: string, piece: number, out: Spelled[]): void {
+  let at = 0;
+  for (const m of body.matchAll(ESCAPE)) {
+    for (const ch of body.slice(at, m.index)) out.push({ ch, piece, escaped: false });
+    const code = m[1] ?? m[2] ?? m[3];
+    out.push({ ch: code ? String.fromCodePoint(Number.parseInt(code, 16)) : m[4]!, piece, escaped: Boolean(code) });
+    at = m.index + m[0].length;
+  }
+  for (const ch of body.slice(at)) out.push({ ch, piece, escaped: false });
+}
+
+/**
+ * What a chain of literals and variables spells: each literal's characters, and a hole for each
+ * variable or interpolation. Pieces are numbered, so a word spelled across two of them shows.
+ */
+function spell(chain: string): Spelled[] {
+  const out: Spelled[] = [];
+  let piece = 0;
+  const hole = () => out.push({ ch: HOLE, piece: piece++, escaped: false });
+  let at = 0;
+  while (at < chain.length) {
+    JOINER.lastIndex = at;
+    at += JOINER.exec(chain)![0].length;
+    OPERAND_AT.lastIndex = at;
+    const m = OPERAND_AT.exec(chain);
+    if (!m?.[0]) break;
+    at += m[0].length;
+    const quote = m[0][0];
+    if (quote === '"' || quote === "'") decodeLiteral(m[0].slice(1, -1), piece++, out);
+    else if (quote === "`") {
+      const body = m[0].slice(1, -1);
+      let from = 0;
+      for (const i of body.matchAll(INTERPOLATION)) {
+        decodeLiteral(body.slice(from, i.index), piece++, out);
+        hole();
+        from = i.index + i[0].length;
+      }
+      decodeLiteral(body.slice(from), piece++, out);
+    } else hole();
+  }
+  return out;
+}
+
+const TARGET = "javascript:";
+
+/**
+ * Whether a chain of literals builds a `javascript:` URL from pieces: the word spelled across two
+ * literals, variables between allowed, or with escapes (`'jav' + x + 'ascript:'`, `"java\x73cript:"`),
+ * or "java", a variable, then ":" (`'java' + p + ':'`, the template `java${p}:`). One plain literal
+ * holding `javascript:` (a protocol check) is fine.
+ */
+export function buildsJavascriptUrl(chain: string): boolean {
+  if (!/["'\x60]/.test(chain)) return false;
+  const chars = spell(chain);
+  const skeleton = chars.map((c) => c.ch).join("");
+  if (/java\uE000+(?:script)?\s*:/i.test(skeleton)) return true;
+  const letters = chars.filter((c) => c.ch !== HOLE);
+  const joined = letters
+    .map((c) => c.ch)
+    .join("")
+    .toLowerCase();
+  for (let i = joined.indexOf(TARGET); i !== -1; i = joined.indexOf(TARGET, i + 1)) {
+    const span = letters.slice(i, i + TARGET.length);
+    if (span.some((c) => c.escaped || c.piece !== span[0]!.piece)) return true;
+  }
+  return false;
+}
+
+/** Chains of string literals (and variables) that build a `javascript:` URL: start index and length. */
+function javascriptUrlChains(text: string): { index: number; length: number }[] {
+  const out: { index: number; length: number }[] = [];
+  for (const m of text.matchAll(CHAIN)) if (buildsJavascriptUrl(m[0])) out.push({ index: m.index, length: m[0].length });
+  return out;
+}
+
 /** Built files that are ours, not libraries: they must stay readable. */
 const OWN_ENTRY = "background.js";
 const MAX_AVERAGE_LINE = 200;
@@ -103,6 +203,8 @@ export function scanSource(file: string, text: string): Finding[] {
   const kind = extname(file).toLowerCase() === ".html" ? "html" : "js";
   const name = basename(file);
   const findings: Finding[] = [];
+  /** Where each `java-concat` finding starts, so the chain check does not report one twice. */
+  const javaAt: number[] = [];
   for (const rule of RULES) {
     if (rule.on && rule.on !== kind) continue;
     if (rule.only && rule.only !== name) continue;
@@ -110,6 +212,7 @@ export function scanSource(file: string, text: string): Finding[] {
     for (let m = pattern.exec(text); m; m = pattern.exec(text)) {
       if (m[0].length === 0) pattern.lastIndex++;
       if (rule.where && !rule.where(text, m.index, m)) continue;
+      if (rule.id === "java-concat") javaAt.push(m.index);
       findings.push({
         rule: rule.id,
         severity: rule.severity,
@@ -119,6 +222,18 @@ export function scanSource(file: string, text: string): Finding[] {
       });
     }
   }
+  // `javascript:` built from pieces in forms the patterns above miss: templates, splits anywhere, escapes.
+  if (kind === "js")
+    for (const { index, length } of javascriptUrlChains(text)) {
+      if (javaAt.some((at) => at >= index && at < index + length)) continue;
+      findings.push({
+        rule: "java-concat",
+        severity: "fail",
+        file,
+        ...lineAndColumn(text, index),
+        context: contextAt(text, index, length),
+      });
+    }
   if (name === OWN_ENTRY && kind === "js") {
     const lines = text.split("\n");
     const average = text.length / Math.max(1, lines.length);

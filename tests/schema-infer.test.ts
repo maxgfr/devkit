@@ -249,3 +249,65 @@ describe("shapeToJsonSchema", () => {
     });
   });
 });
+
+describe("names and keys that would break the code", () => {
+  const value = JSON.parse(
+    '{"date": {"y": 1}, "string": {"s": "a"}, "record": [{"r": 1}], "response": {"ok": true}, "__proto__": {"p": 1}, "constructor": "c", "a-b": 1, "prototype": 2}',
+  );
+
+  it("keeps a __proto__ key as a field when inferring", () => {
+    const shape = inferShape(value);
+    expect(shape.kind === "object" && shape.fields.map((f) => f.key)).toEqual([
+      "date",
+      "string",
+      "record",
+      "response",
+      "__proto__",
+      "constructor",
+      "a-b",
+      "prototype",
+    ]);
+  });
+
+  it("suffixes type names that are globals, built-in types or keywords, deterministically", () => {
+    const ts = shapeToTypeScript(inferShape(value));
+    for (const name of ["DateItem", "StringItem", "RecordItem", "ResponseItem"]) expect(ts).toContain(`interface ${name} {`);
+    for (const name of ["Date", "String", "Record", "Response"]) expect(ts).not.toContain(`interface ${name} {`);
+    expect(ts).toBe(shapeToTypeScript(inferShape(value)));
+    expect(shapeToTypeScript(inferShape(1), "Partial")).toBe("type PartialItem = number;");
+    expect(shapeToTypeScript(inferShape({ a: 1 }), "Error")).toContain("interface ErrorItem {");
+    // A real key named like the suffixed one still gets its own name.
+    expect(shapeToTypeScript(inferShape({ date: { a: 1 }, dateItem: { b: 1 } }))).toContain("interface DateItem2 {");
+  });
+
+  it("quotes special and non-identifier keys in TypeScript", () => {
+    const ts = shapeToTypeScript(inferShape(value));
+    expect(ts).toContain('  "__proto__": Proto;');
+    expect(ts).toContain('  "constructor": string;');
+    expect(ts).toContain('  "a-b": number;');
+    expect(ts).toContain('  "prototype": number;');
+  });
+
+  it("makes __proto__ a real field of the Zod object", () => {
+    const code = shapeToZod(inferShape(value));
+    expect(code).toContain('  ["__proto__"]: protoSchema,');
+    expect(code).toContain("const dateItemSchema = z.object(");
+    const body = code
+      .replace(/^import .*$/m, "")
+      .replace(/^export type .*$/m, "")
+      .replace(/export /g, "");
+    const schema = new Function("z", `${body}\nreturn rootSchema;`)(z) as z.ZodObject;
+    expect(schema.safeParse(value).success).toBe(true);
+    // A field of the shape, not the prototype of the shape object (Zod itself does not validate __proto__ values).
+    expect(Object.keys(schema.shape)).toContain("__proto__");
+    expect(Object.keys(schema.shape)).toContain("constructor");
+  });
+
+  it("writes __proto__ as a JSON Schema property", () => {
+    const schema = shapeToJsonSchema(inferShape(value)) as { properties: Record<string, unknown>; required: string[] };
+    expect(Object.getPrototypeOf(schema.properties)).toBe(Object.prototype);
+    expect(Object.keys(schema.properties)).toContain("__proto__");
+    expect(JSON.stringify(schema)).toContain('"__proto__":{"type":"object"');
+    expect(schema.required).toContain("__proto__");
+  });
+});

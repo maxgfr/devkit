@@ -1,7 +1,6 @@
 // Asking the configured model about one request of the DevTools panel: what it sends (headers,
 // URL, bodies, the GraphQL operation), with secrets masked before anything leaves the device,
 // trimmed to the model's budget, and the prompts of the request actions. Framework-free.
-import { createRedactor } from "../bug-report";
 import type { GraphqlOperation, GraphqlRequest, GraphqlResult } from "../graphql";
 import { errorPath, prettyQuery } from "../graphql";
 import type { HarHeader } from "../har";
@@ -12,6 +11,9 @@ import { inferShape, shapeToTypeScript } from "../utils/schema";
 import { extractFence } from "./answer";
 import { estimateTokens } from "./context";
 import { SYSTEM_PROMPT } from "./prompts";
+import { isSensitiveKey, redactJson, redactKeyedText, redactText } from "./redact";
+
+export { isSensitiveKey, redactJson, redactText };
 
 /** One captured request, as the DevTools panel holds it. */
 export interface RequestInfo {
@@ -62,19 +64,6 @@ const SENSITIVE_HEADER_NAME = /token|secret|key|auth|session/i;
 /** Headers whose value is a credential: masked whatever it holds. */
 export const isSensitiveHeader = (name: string): boolean => SENSITIVE_HEADERS.has(name.toLowerCase()) || SENSITIVE_HEADER_NAME.test(name);
 
-// JWT-shaped strings and bearer tokens, masked even when the secret scanner cannot decode them.
-const JWT_LIKE = /(?<![\w-])eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}(?![\w-])/g;
-const BEARER = /\b(Bearer|Basic)\s+([A-Za-z0-9._~+/=-]{12,})/g;
-
-/** Masks the secrets the scanner, the credential-named URL parameters and the JWT shape find in `text`. */
-export function redactText(text: string): string {
-  if (!text) return text;
-  return createRedactor(text)
-    .redact(text)
-    .replace(JWT_LIKE, (v) => mask(v))
-    .replace(BEARER, (_w, scheme: string, v: string) => `${scheme} ${mask(v)}`);
-}
-
 const maskPair = (pair: string) => {
   const eq = pair.indexOf("=");
   return eq > 0 ? `${pair.slice(0, eq + 1)}${mask(pair.slice(eq + 1).trim())}` : mask(pair.trim());
@@ -99,28 +88,6 @@ export function maskHeaders(headers: HarHeader[]): HarHeader[] {
     if (lower === "cookie" || lower === "set-cookie") return { name: h.name, value: maskCookies(lower, h.value) };
     return { name: h.name, value: isSensitiveHeader(h.name) ? mask(h.value) : redactText(h.value) };
   });
-}
-
-const SENSITIVE_SEGMENT =
-  /(^|_)(password|passwd|pwd|pass|secret|token|apikey|api_key|access_key|private_key|client_secret|authorization|auth|session|sessionid|sid|cookie|credential|credentials|otp|cvv|cvc|iban|jwt|ssn)(_|$)/;
-const snake = (key: string) => key.replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase();
-
-/** Whether a JSON key names a credential (`password`, `accessToken`, `api_key`, `sessionId`…). */
-export const isSensitiveKey = (key: string): boolean => SENSITIVE_SEGMENT.test(snake(key));
-
-/** The value with credential-named string fields masked, and secrets in every string redacted. */
-export function redactJson(value: unknown, depth = 0): unknown {
-  if (depth > 64) return value;
-  if (typeof value === "string") return redactText(value);
-  if (Array.isArray(value)) return value.map((v) => redactJson(v, depth + 1));
-  if (value && typeof value === "object")
-    return Object.fromEntries(
-      Object.entries(value as Record<string, unknown>).map(([k, v]) => [
-        k,
-        isSensitiveKey(k) && typeof v === "string" && v ? mask(v) : redactJson(v, depth + 1),
-      ]),
-    );
-  return value;
 }
 
 /* Trimming */
@@ -172,7 +139,16 @@ function bodyBlock(body: string | null | undefined, mime: string | undefined, ro
   const json = parseJson(body);
   if (json.ok) return "```json\n" + fitJson(redactJson(json.value), room) + "\n```";
   const lang = /html/i.test(mime ?? "") ? "html" : /xml/i.test(mime ?? "") ? "xml" : "";
-  return "```" + lang + "\n" + clipText(redactText(body), room).replace(/```/g, "ˋˋˋ") + "\n```";
+  return "```" + lang + "\n" + clipText(redactKeyedText(body), room).replace(/```/g, "ˋˋˋ") + "\n```";
+}
+
+/**
+ * A GraphQL document with its secrets masked: the string and number literals of credential-named
+ * arguments and input fields (`login(email: "a@b.co", password: "hunter2")`), the secrets
+ * `redactText` finds, and personal data (e-mail addresses, phones, cards, IBANs) in literals.
+ */
+export function redactGraphqlQuery(query: string): string {
+  return redactKeyedText(query, { pii: true });
 }
 
 /* Context */
@@ -203,7 +179,9 @@ function graphqlSection(gql: GraphqlInfo): string {
   if (op.documentId) lines.push(`Persisted document id: ${op.documentId}`);
   lines.push(
     op.query
-      ? "Query:\n```graphql\n" + clipText(prettyQuery(op.query), 12_000) + "\n```"
+      ? "Query (inline credentials and personal data masked):\n```graphql\n" +
+          clipText(redactGraphqlQuery(prettyQuery(op.query)), 12_000) +
+          "\n```"
       : "The request sends no document, only the persisted query reference: the server holds the query text.",
   );
   lines.push(
@@ -374,7 +352,8 @@ export function responseTypeName(url: string, gql?: GraphqlInfo): string {
     .split("/")
     .filter((s) => s && !/^\d+$/.test(s) && !/^[0-9a-f-]{16,}$/i.test(s));
   const name = pascal(segments[segments.length - 1] ?? "");
-  return /^[A-Za-z]/.test(name) ? `${name}Response` : "Response";
+  // Not "Response": the generated interface would shadow the global Response.
+  return /^[A-Za-z]/.test(name) ? `${name}Response` : "ApiResponse";
 }
 
 /** TypeScript types inferred from the JSON response body (GraphQL: its `data`), or null when it is not JSON. */

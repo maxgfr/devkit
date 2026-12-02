@@ -77,10 +77,10 @@ describe("renderDataContext", () => {
   });
 
   it("masks tokens and e-mail addresses", () => {
-    const ctx = renderDataContext(jsonDoc({ user: { email: "ada.lovelace@example.com", token: TOKEN } }), 60_000);
+    const ctx = renderDataContext(jsonDoc({ user: { email: "ada.lovelace@example.com", note: TOKEN } }), 60_000);
     expect(ctx.text).not.toContain(TOKEN);
     expect(ctx.text).not.toContain("ada.lovelace@example.com");
-    expect(ctx.redacted).toBe(1);
+    expect(ctx.text).toContain("sk_l…");
     expect(ctx.masked).toBe(true);
     expect(ctx.text).toContain("masked by devkit");
   });
@@ -89,6 +89,7 @@ describe("renderDataContext", () => {
     const ctx = renderDataContext(jsonDoc({ a: 1 }, "https://api.example.com/x.json?api_key=abcd1234efgh"), 60_000);
     expect(ctx.text).not.toContain("abcd1234efgh");
     expect(ctx.text).toContain("api_key=[redacted]");
+    expect(ctx.redacted).toBe(1);
   });
 
   it("keeps the CSV header and 50 rows", () => {

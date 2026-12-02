@@ -1,6 +1,7 @@
 // The shape of a JSON value (API responses, data documents), inferred from samples: array items
 // are merged, so fields missing from some items become optional, mixed types become unions and
 // null makes a type nullable. Emitted as TypeScript, Zod (v4) or JSON Schema (draft 2020-12).
+import { setOwn } from "./own";
 
 export type StringFormat = "date-time" | "date" | "email" | "uri" | "uuid";
 
@@ -156,7 +157,50 @@ const singular = (s: string) => (/ies$/i.test(s) ? `${s.slice(0, -3)}y` : /[^siu
 
 const camel = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 
-const propKey = (k: string) => (/^[A-Za-z_$][\w$]*$/.test(k) ? k : JSON.stringify(k));
+/**
+ * Names a generated type must not take: globals and built-in types it would shadow in the module
+ * (`interface Date` hides the real Date), TypeScript's utility types, and keywords.
+ */
+const RESERVED_NAMES = new Set(
+  [
+    // ECMAScript globals
+    "Array ArrayBuffer Atomics BigInt BigInt64Array BigUint64Array Boolean DataView Date Error EvalError FinalizationRegistry",
+    "Float32Array Float64Array Function Generator Infinity Int8Array Int16Array Int32Array Intl Iterator JSON Map Math NaN",
+    "Number Object Promise Proxy RangeError ReferenceError Reflect RegExp Set SharedArrayBuffer String Symbol SyntaxError",
+    "TypeError URIError Uint8Array Uint8ClampedArray Uint16Array Uint32Array WeakMap WeakRef WeakSet",
+    // Web and DOM globals
+    "AbortController AbortSignal Attr Audio Blob Comment Crypto CustomEvent Document Element Event EventTarget File FileList",
+    "FormData Headers History Image Location Navigator Node NodeList Notification Option Performance Range Request Response",
+    "Selection Storage Text TextDecoder TextEncoder URL URLSearchParams WebSocket Window Worker",
+    // TypeScript utility and built-in types
+    "Awaited Capitalize ConstructorParameters Exclude Extract InstanceType Lowercase NoInfer NonNullable Omit OmitThisParameter",
+    "Parameters Partial PromiseLike Readonly ReadonlyArray Record Required ReturnType ThisParameterType ThisType Uncapitalize",
+    "Uppercase ArrayLike Iterable IterableIterator PropertyKey",
+    // Keywords and reserved words (lowercase, should a caller pass one as the root name)
+    "any as asserts async await bigint boolean break case catch class const continue debugger declare default delete do else",
+    "enum export extends false finally for from function get global if implements import in infer instanceof interface is",
+    "keyof let module namespace never new null number object of package private protected public readonly require return",
+    "satisfies set static string super switch symbol this throw true try type typeof undefined unique unknown var void while",
+    "with yield z",
+  ]
+    .join(" ")
+    .split(" "),
+);
+
+/** `name`, or `name` suffixed when it is a global, a built-in type or a keyword: `Date` → `DateItem`. */
+const safeName = (name: string) => (RESERVED_NAMES.has(name) ? `${name}Item` : name);
+
+/** Keys an object type or literal must quote: not identifiers, or special to objects (`__proto__`, `constructor`). */
+const SPECIAL_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
+/** A property name in a TypeScript type: quoted unless a plain identifier. */
+const propKey = (k: string) => (/^[A-Za-z_$][\w$]*$/.test(k) && !SPECIAL_KEYS.has(k) ? k : JSON.stringify(k));
+
+/**
+ * A property name in an object literal (the Zod shape): `__proto__` is computed (`["__proto__"]`),
+ * since a plain or quoted `__proto__:` in a literal sets the prototype instead of adding a field.
+ */
+const literalKey = (k: string) => (k === "__proto__" ? `[${JSON.stringify(k)}]` : propKey(k));
 
 interface Names {
   /** The name of every object shape to declare (shared by identical shapes under the same base name). */
@@ -168,7 +212,7 @@ interface Names {
 
 /** Names every object shape after its key, deterministically: `Owner`, then `Owner2` for a different one. */
 function nameObjects(shape: Shape, rootName: string): Names {
-  const root = pascal(rootName);
+  const root = safeName(pascal(rootName));
   const of = new Map<ObjectShape, string>();
   const order: Names["order"] = [];
   const taken = new Map<string, string>();
@@ -188,7 +232,7 @@ function nameObjects(shape: Shape, rootName: string): Names {
   };
   const visit = (s: Shape, hint: string) => {
     if (s.kind === "object") {
-      const { name, fresh } = claim(pascal(hint), s);
+      const { name, fresh } = claim(safeName(pascal(hint)), s);
       of.set(s, name);
       if (!fresh) return;
       order.push({ name, shape: s });
@@ -254,7 +298,7 @@ export function shapeToZod(shape: Shape, rootName = "Root"): string {
   const rootConst = `${camel(names.root)}Schema`;
   const objectExpr = (o: ObjectShape): string => {
     if (!o.fields.length) return "z.object({})";
-    const fields = o.fields.map((f) => `  ${propKey(f.key)}: ${expr(f.shape)}${f.optional ? ".optional()" : ""},`);
+    const fields = o.fields.map((f) => `  ${literalKey(f.key)}: ${expr(f.shape)}${f.optional ? ".optional()" : ""},`);
     return `z.object({\n${fields.join("\n")}\n})`;
   };
   const declare = (name: string) => {
@@ -325,11 +369,10 @@ export function shapeToJsonSchema(shape: Shape): Record<string, unknown> {
         return { type: "array", items: s.items ? schema(s.items) : {} };
       case "object": {
         const required = s.fields.filter((f) => !f.optional).map((f) => f.key);
-        return {
-          type: "object",
-          properties: Object.fromEntries(s.fields.map((f) => [f.key, schema(f.shape)])),
-          ...(required.length ? { required } : {}),
-        };
+        // Own data properties: a "__proto__" key is a property of the schema, not its prototype.
+        const properties: Record<string, unknown> = {};
+        for (const f of s.fields) setOwn(properties, f.key, schema(f.shape));
+        return { type: "object", properties, ...(required.length ? { required } : {}) };
       }
       case "union": {
         // A union holds one string member at most, so one format at most.

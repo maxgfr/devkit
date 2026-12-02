@@ -143,6 +143,11 @@ export interface DiffPanelOptions {
   getValue(): unknown;
   /** Fetches a URL's text; without it, comparing with a URL is off. */
   fetchText?(url: string): Promise<string>;
+  /**
+   * Whether an event may start a fetch: the viewer passes the user's own events only (`isTrusted`),
+   * since the page can script its open shadow root. Defaults to `event.isTrusted`.
+   */
+  trusted?(event: Event): boolean;
 }
 
 /** Compares the document with pasted JSON, or a URL's JSON: a list of changes, or a line diff. */
@@ -271,8 +276,9 @@ export function createDiffPanel(ctx: ViewCtx, opts: DiffPanelOptions): Panel {
       compareText(area.value);
     }
   });
-  const fetchAndCompare = async () => {
+  const fetchAndCompare = async (event: Event) => {
     if (!opts.fetchText || !url.value.trim()) return;
+    if (!(opts.trusted ? opts.trusted(event) : event.isTrusted)) return;
     fetchBtn.disabled = true;
     message("Fetching…");
     try {
@@ -288,7 +294,7 @@ export function createDiffPanel(ctx: ViewCtx, opts: DiffPanelOptions): Panel {
   };
   fetchBtn.addEventListener("click", fetchAndCompare);
   url.addEventListener("keydown", (event) => {
-    if (event.key === "Enter") fetchAndCompare();
+    if (event.key === "Enter") fetchAndCompare(event);
   });
   for (const toggle of [byIdBtn, linesBtn])
     toggle.addEventListener("click", () => {

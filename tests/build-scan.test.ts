@@ -3,6 +3,8 @@ import { judge, scanSource } from "../scripts/scan-build.ts";
 
 const failures = (text: string, file = "chunks/app.js") => scanSource(file, text).filter((f) => f.severity === "fail");
 const rules = (text: string, file = "chunks/app.js") => scanSource(file, text).map((f) => f.rule);
+/** Template literal source written with `#{` for `${`. */
+const tpl = (s: string) => s.replace(/#\{/g, "${");
 
 describe("build scan", () => {
   it("flags the javascript: URL the store rejected in minified axe-core", () => {
@@ -12,6 +14,36 @@ describe("build scan", () => {
     expect(found[0]!.context).toContain("`java`+p");
     expect(rules(`var JS = 'java' + SCRIPT + ':';`)).toContain("java-concat");
     expect(rules(`u = prefix + "script:"`)).toContain("java-concat");
+  });
+
+  it("flags javascript: URLs built with templates, splits anywhere and escapes", () => {
+    // Templates: `java${p}:`, `java${…}` then ":" (`#{` stands for `${` in these strings).
+    expect(rules(tpl("t = `java#{p}:`;"))).toEqual(["java-concat"]);
+    expect(rules(tpl("t = `java#{x.y}` + ':';"))).toEqual(["java-concat"]);
+    expect(rules(tpl("t = `JAVA#{p}:void(0)`;"))).toEqual(["java-concat"]);
+    expect(rules(tpl("t = `jav#{''}ascript:`;"))).toEqual(["java-concat"]);
+    // Concatenations split anywhere, variables between allowed.
+    expect(rules(`u = 'jav' + 'ascript:';`)).toEqual(["java-concat"]);
+    expect(rules(`u = "j" + "ava" + "Script" + ":alert(1)";`)).toEqual(["java-concat"]);
+    expect(rules(`u = 'jav' + sep + "ascript:" + code;`)).toEqual(["java-concat"]);
+    expect(rules(`u = "javasc" + a.b + 'ript:';`)).toEqual(["java-concat"]);
+    // Escapes inside one literal.
+    expect(rules(String.raw`u = "java\x73cript:" + code;`)).toEqual(["java-concat"]);
+    expect(rules(String.raw`u = '\x6aavascript:';`)).toEqual(["java-concat"]);
+    // Reported once even when a pattern rule also matches.
+    expect(rules(`var JS = 'java' + SCRIPT + ':';`)).toEqual(["java-concat"]);
+  });
+
+  it("leaves javascript: in one plain literal or unrelated templates alone", () => {
+    const code = [
+      `if (url.protocol === "javascript:") return;`,
+      tpl("const msg = `blocked a javascript: URL in #{where}`;"),
+      `const warn = "React has blocked a javascript: URL as a security precaution." + hint;`,
+      tpl("const a = `java #{version}`;"),
+      `const s = "Java" + " " + "Script";`,
+      tpl("const t = `#{a}:#{b}`;"),
+    ].join("\n");
+    expect(failures(code)).toEqual([]);
   });
 
   it("flags ActiveXObject, a written script tag and a script tag built from pieces", () => {

@@ -224,6 +224,35 @@ describe("query errors and limits", () => {
     expect(() => run("$..*", deep)).not.toThrow();
   });
 
+  it("refuses huge queries with a message instead of overflowing the stack", () => {
+    expect(error(`$${".a".repeat(20_000)}`)?.error).toMatch(/^Query too long/);
+    expect(error(`.${" | .".repeat(20_000)}`)?.error).toMatch(/^Query too long/);
+    expect(error(`$[?@.a${" && @.a".repeat(20_000)}]`)?.error).toMatch(/^Query too long/);
+    expect(error(`$${".a".repeat(150)}`)?.error).toBe("Too many path segments (more than 100)");
+    expect(error(`.a${".a".repeat(150)}`)?.error).toBe("Too many path steps (more than 100)");
+    expect(error(`.${" | .".repeat(150)}`)?.error).toBe("Too many pipes (more than 100)");
+    expect(error(`$[?@.a${" && @.a".repeat(150)}]`)?.error).toBe("Too many && operators (more than 100)");
+    expect(error(`$[?@.a${" || @.a".repeat(150)}]`)?.error).toBe("Too many || operators (more than 100)");
+    expect(error(`.[] | select(.a${" and .a".repeat(150)})`)?.error).toBe("Too many and operators (more than 100)");
+    expect(error(`$[?${Array.from({ length: 30 }, () => `(@${"&&@".repeat(20)})`).join("||")}]`)?.error).toMatch(/^Query too complex/);
+    // Within the limits, long chains still parse and run.
+    expect(values(`$${".a".repeat(100)}`, {})).toEqual([]);
+    expect(values(`.${" | .".repeat(100)}`, 7)).toEqual([7]);
+  });
+
+  it("compares very deep documents without overflowing the stack", () => {
+    let a: unknown = 1;
+    let b: unknown = 1;
+    for (let i = 0; i < 3000; i++) {
+      a = { a };
+      b = { a: b };
+    }
+    const doc = { list: [a, 1], other: b };
+    expect(values("$.list[?@ == $.other]", doc)).toHaveLength(1);
+    expect(values("$.list[?@ != $.other]", doc)).toEqual([1]);
+    expect(values(".list[] | select(. == 1)", doc)).toEqual([1]);
+  });
+
   it("describes both syntaxes for a model", () => {
     expect(QUERY_GRAMMAR).toContain("JSONPath");
     expect(QUERY_GRAMMAR).toContain("select(");

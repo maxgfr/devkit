@@ -1,8 +1,7 @@
 import { browser } from "wxt/browser";
-import { type ApplyReply, type CloseReply, type ContextReply, capSnapshot, DATA_AI_PAGE, isDataAiViewerMessage } from "../lib/data-ai";
-import { FETCH_TEXT_MESSAGE, type FetchTextResult, fetchSameOrigin } from "../lib/fetch-text";
-import { mountDataViewer, type ViewerApi } from "../lib/json-viewer-view";
-import { parseQuery } from "../lib/viewer/query";
+import { type CloseReply, type ContextReply, capSnapshot, DATA_AI_PAGE, isDataAiViewerMessage } from "../lib/data-ai";
+import { FETCH_TEXT_MESSAGE, type FetchTextRequest, type FetchTextResult, fetchSameOrigin } from "../lib/fetch-text";
+import { applyFromDrawer, mountDataViewer, type ViewerApi } from "../lib/json-viewer-view";
 
 /**
  * Text of a URL for the viewer's Diff tool: same-origin URLs from the page, with its cookies;
@@ -18,7 +17,11 @@ async function fetchText(url: string): Promise<string> {
   const result: FetchTextResult | undefined =
     target.origin === location.origin
       ? await fetchSameOrigin(target.href)
-      : await browser.runtime.sendMessage({ type: FETCH_TEXT_MESSAGE, url: target.href });
+      : await browser.runtime.sendMessage({
+          type: FETCH_TEXT_MESSAGE,
+          url: target.href,
+          pageOrigin: location.origin,
+        } satisfies FetchTextRequest);
   if (!result) throw new Error("devkit could not fetch it: reload the extension and try again.");
   if (!result.ok) throw new Error(result.error);
   return result.text;
@@ -37,17 +40,7 @@ function listenToDrawer(api: ViewerApi) {
       const { url, format, contentType, text, value } = api.snapshot();
       sendResponse({ ok: true, snapshot: capSnapshot({ url, format, contentType, text, value }) } satisfies ContextReply);
     } else if (message.op === "apply") {
-      const query = message.query ?? "";
-      const parsed = parseQuery(query);
-      if (!parsed.ok) sendResponse({ ok: false, error: `${parsed.error} (at character ${parsed.at + 1})` } satisfies ApplyReply);
-      else {
-        const result = api.applyQuery(query);
-        sendResponse(
-          (result.ok
-            ? { ok: true, count: result.count ?? 0 }
-            : { ok: false, error: result.error ?? "The query failed." }) satisfies ApplyReply,
-        );
-      }
+      sendResponse(applyFromDrawer(api, message.query ?? ""));
     } else {
       api.closeAi();
       sendResponse({ ok: true } satisfies CloseReply);

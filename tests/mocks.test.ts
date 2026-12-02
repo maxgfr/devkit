@@ -3,12 +3,14 @@ import { requestMock } from "../src/lib/ai/request";
 import {
   addMock,
   bodyWarning,
+  changedMockIds,
   compilePattern,
   exportMocks,
   fetchPatterns,
   findMock,
   fulfillParams,
   importMocks,
+  mergeMocks,
   LOG_CAP,
   type MockLogEntry,
   mockFromResponse,
@@ -265,5 +267,51 @@ describe("saving a mock from a DevTools request", () => {
     const mock = requestMock(entry);
     expect(addMock(undefined, mock)).toEqual([mock]);
     expect(addMock({ not: "a list" }, mock)).toEqual([mock]);
+  });
+});
+
+describe("two pages writing the mock list", () => {
+  const a = newMock({ id: "a", match: "/a" });
+  const b = newMock({ id: "b", match: "/b" });
+  const c = newMock({ id: "c", match: "/c" });
+
+  it("finds the ids a page edited, added or removed", () => {
+    const edited = { ...b, status: 404 };
+    expect(changedMockIds([a, b, c], [a, edited, c])).toEqual(["b"]);
+    expect(changedMockIds([a, b], [c, a])).toEqual(["c", "b"]);
+    expect(changedMockIds([a, b], [b, a])).toEqual([]);
+  });
+
+  it("keeps a mock saved by DevTools while the panel's edit is pending", () => {
+    // The panel edits b; meanwhile DevTools' "Save as mock" adds d (read, then write: [d, a, b, c]).
+    const edited = { ...b, status: 500 };
+    const d = newMock({ id: "d", match: "/d" });
+    const stored = addMock([a, b, c], d);
+    const merged = mergeMocks(stored, [a, edited, c], changedMockIds([a, b, c], [a, edited, c]));
+    expect(merged.map((m) => m.id)).toEqual(["d", "a", "b", "c"]);
+    expect(merged.find((m) => m.id === "b")!.status).toBe(500);
+  });
+
+  it("takes the other page's version of ids the panel did not touch", () => {
+    const theirs = { ...a, status: 418 };
+    const merged = mergeMocks([theirs, b, c], [a, { ...b, delay: 100 }, c], ["b"]);
+    expect(merged.find((m) => m.id === "a")!.status).toBe(418);
+    expect(merged.find((m) => m.id === "b")!.delay).toBe(100);
+  });
+
+  it("applies removals from either side", () => {
+    // Removed here: stays removed even though storage still has it.
+    expect(mergeMocks([a, b, c], [a, c], ["b"]).map((m) => m.id)).toEqual(["a", "c"]);
+    // Removed elsewhere, untouched here: gone.
+    expect(mergeMocks([a, c], [a, b, c], []).map((m) => m.id)).toEqual(["a", "c"]);
+    // Added here, not yet saved: kept.
+    expect(mergeMocks([a], [c, a], ["c"]).map((m) => m.id)).toEqual(["c", "a"]);
+  });
+
+  it("keeps the panel's order and survives garbage in storage", () => {
+    expect(mergeMocks([a, b, c], [c, b, a], []).map((m) => m.id)).toEqual(["c", "b", "a"]);
+    expect(mergeMocks(undefined, [a], ["a"])).toEqual([a]);
+    expect(mergeMocks({ not: "a list" }, [a], [])).toEqual([]);
+    expect(mergeMocks([null, { x: 1 }, b], [b], [])).toEqual([b]);
   });
 });

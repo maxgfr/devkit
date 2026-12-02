@@ -4,11 +4,11 @@
 import { createRedactor } from "../bug-report";
 import { type DataSnapshot, sampleValue } from "../data-ai";
 import { FORMAT_LABELS } from "../data-viewer";
-import { maskPii } from "../datalayer";
 import { formatSize } from "../json-viewer";
 import { inferShape, type Shape, shapeToJsonSchema, shapeToTypeScript, shapeToZod } from "../utils/schema";
 import { parseQuery, QUERY_GRAMMAR } from "../viewer/query";
 import { extractFence } from "./answer";
+import { redactCsvLines, redactJson, redactKeyedText } from "./redact";
 
 export const DATA_SYSTEM_PROMPT = `You are devkit, an assistant for web developers built into their browser.
 You receive a data document (JSON, YAML, JSON Lines, XML, CSV or TSV) the developer opened in a tab:
@@ -142,10 +142,22 @@ interface Sample {
   masked: boolean;
 }
 
-/** `s` with personal data masked, and whether anything was. */
+/** `s` with credential-named values and personal data masked, and whether anything was. */
 function masking(s: string): [string, boolean] {
-  const out = maskPii(s);
+  const out = redactKeyedText(s, { pii: true });
   return [out, out !== s];
+}
+
+/** A JSON Lines line with credential-named values and personal data masked (as text when it does not parse). */
+function maskJsonLine(line: string): string {
+  try {
+    const value: unknown = JSON.parse(line);
+    const safe = JSON.stringify(redactJson(value, { pii: true }));
+    // Nothing masked: the line as served, spacing kept.
+    return safe === JSON.stringify(value) ? line : safe;
+  } catch {
+    return redactKeyedText(line, { pii: true });
+  }
 }
 
 function sampleSection(doc: DataDoc, t: Trim): Sample {
@@ -153,7 +165,7 @@ function sampleSection(doc: DataDoc, t: Trim): Sample {
   if (hasValue(doc) && format !== "jsonl") {
     const sample = sampleValue(doc.value, { maxItems: t.items, maxString: t.string, maxDepth: t.depth, maxKeys: t.keys, markers: true });
     const plain = JSON.stringify(sample, null, 2) ?? "null";
-    const json = JSON.stringify(maskPii(sample), null, 2) ?? "null";
+    const json = JSON.stringify(redactJson(sample, { pii: true }), null, 2) ?? "null";
     const trimmed = JSON.stringify(sample) !== JSON.stringify(doc.value);
     const how = `arrays cut to their first ${plural(t.items, "item")}, strings to ${t.string} characters, nesting to ${t.depth} levels; "… N more items" marks a cut`;
     return {
@@ -167,7 +179,10 @@ function sampleSection(doc: DataDoc, t: Trim): Sample {
     const shown = all.slice(0, t.jsonlLines).map((l) => cut(l, t.string * 5));
     const more = all.length - shown.length;
     const trimmed = more > 0 || shown.some((l, i) => l !== all[i]);
-    const [body, masked] = masking(shown.join("\n"));
+    // Each line masked whole (parsed), then cut like the shown one.
+    const safe = all.slice(0, shown.length).map((l) => cut(maskJsonLine(l), t.string * 5));
+    const body = safe.join("\n");
+    const masked = safe.some((l, i) => l !== shown[i]);
     return {
       text: `## Sample: the first ${plural(shown.length, "line")}${more > 0 ? ` of ${all.length.toLocaleString("en-US")}` : ""}${trimmed ? ", trimmed by devkit" : ""}\n${fenced(body, "jsonl")}${more > 0 ? `\n… ${plural(more, "more line")}` : ""}`,
       trimmed,
@@ -176,10 +191,13 @@ function sampleSection(doc: DataDoc, t: Trim): Sample {
   }
   if (format === "csv" || format === "tsv") {
     const all = lines(text);
-    const shown = all.slice(0, t.csvRows + 1).map((l) => cut(l, t.string * 3));
+    const shown = all.slice(0, t.csvRows + 1);
     const more = all.length - shown.length;
-    const trimmed = more > 0 || shown.some((l, i) => l !== all[i]);
-    const [body, masked] = masking(shown.join("\n"));
+    // Columns named like credentials masked on the whole lines, then lines cut.
+    const safe = redactCsvLines(shown, format === "tsv" ? "\t" : ",").map((l) => cut(l, t.string * 3));
+    const trimmed = more > 0 || shown.some((l) => l.length > t.string * 3);
+    const [body, piiMasked] = masking(safe.join("\n"));
+    const masked = piiMasked || safe.some((l, i) => l !== cut(shown[i]!, t.string * 3));
     return {
       text: `## Sample: the first line and the next ${plural(Math.max(0, shown.length - 1), "row")}${more > 0 ? ` (of ${plural(all.length - 1, "row")})` : ""}${trimmed ? ", trimmed by devkit" : ""}\n${fenced(body, format)}${more > 0 ? `\n… ${plural(more, "more row")}` : ""}`,
       trimmed,
@@ -241,7 +259,8 @@ export function renderDataContext(doc: DataDoc, budgetChars: number): DataContex
   const label = FORMAT_LABELS[doc.format as keyof typeof FORMAT_LABELS] ?? doc.format;
   const size = doc.size ?? doc.text.length;
   const shape = shapeOf(doc);
-  const ts = shape ? shapeToTypeScript(shape, "Root") : "";
+  // Keys are part of the types: e-mail keys and the like masked there too.
+  const ts = shape ? redactKeyedText(shapeToTypeScript(shape, "Root"), { pii: true }) : "";
   let last: DataContext | null = null;
   for (const t of TRIMS) {
     const sample = sampleSection(doc, t);
@@ -294,7 +313,7 @@ export function dataInstruction(id: DataActionId, doc: DataDoc, input = "", budg
     case "json-schema": {
       const target = TYPES_TARGET[id];
       const shape = shapeOf(doc);
-      const seed = shape ? target.emit(shape) : "";
+      const seed = shape ? redactKeyedText(target.emit(shape), { pii: true }) : "";
       const max = Math.floor(budgetChars / 4);
       const seedText = seed.length > max ? `${seed.slice(0, max)}\n// … cut by devkit` : seed;
       return [

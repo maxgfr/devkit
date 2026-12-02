@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { looksLikeDataPage } from "../src/lib/data-viewer";
 import { JSON_VIEWER_HOST_ID } from "../src/lib/json-viewer";
-import { mountDataViewer, readPageSource, type ViewerApi, type ViewerServices } from "../src/lib/json-viewer-view";
+import { applyFromDrawer, mountDataViewer, readPageSource, type ViewerApi, type ViewerServices } from "../src/lib/json-viewer-view";
 import { jsonViewerState } from "../src/lib/page/json-viewer";
 
 const host = (doc: Document = document) => doc.getElementById(JSON_VIEWER_HOST_ID)!;
@@ -357,10 +357,11 @@ describe("data viewer: tools", () => {
   });
   const tool = (label: string) => $$(".tools button").find((b) => b.textContent === label) as HTMLButtonElement | undefined;
   const inPanel = (sel: string, label: string) => $$(`${sel} button`).find((b) => b.textContent === label) as HTMLButtonElement;
-  const mountWith = (text: string, services: ViewerServices = {}) => {
+  // happy-dom's clicks are untrusted: the tests let them through, as the extension never does.
+  const mountWith = (text: string, services: ViewerServices = {}, allowUntrustedEvents = true) => {
     document.body.innerHTML = "<pre></pre>";
     document.querySelector("pre")!.textContent = text;
-    return mountDataViewer(document, { contentType: "application/json", url: "https://api.test/items", services });
+    return mountDataViewer(document, { contentType: "application/json", url: "https://api.test/items", services, allowUntrustedEvents });
   };
   const query = (q: string) => {
     const input = $("input.query") as HTMLInputElement;
@@ -484,6 +485,26 @@ describe("data viewer: tools", () => {
     expect(fetchText).toHaveBeenCalledWith("https://api.test/other");
   });
 
+  it("ignores scripted clicks and key presses on Fetch and Ask AI (the page can reach the open shadow root)", async () => {
+    const fetchText = vi.fn(async (_url: string) => '{"items": []}');
+    const onAskAi = vi.fn();
+    mountWith(DATA, { fetchText, aiFrameUrl: "chrome-extension://id/data-ai.html", onAskAi }, false);
+    tool("Diff")!.click();
+    const url = $("input.url") as HTMLInputElement;
+    url.value = "http://192.168.1.1/admin";
+    inPanel(".tool-panel", "Fetch").click();
+    url.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
+    tool("Ask AI")!.click();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(fetchText).not.toHaveBeenCalled();
+    expect(onAskAi).not.toHaveBeenCalled();
+    expect($(".ai-drawer")).toBeNull();
+    // Local tools still answer scripted clicks.
+    ($("textarea.paste") as HTMLTextAreaElement).value = "{}";
+    inPanel(".tool-panel", "Compare").click();
+    expect($$(".changes li")).toHaveLength(1);
+  });
+
   it("shows Ask AI only when the AI page is available", () => {
     mountWith(DATA);
     expect(tool("Ask AI")).toBeUndefined();
@@ -535,6 +556,24 @@ describe("data viewer: tools", () => {
     expect(node("$[0]")!.querySelector(".n")!.textContent).toBe("1");
     expect(($("input.query") as HTMLInputElement).value).toBe("$.items[0].id");
     expect(api!.applyQuery("$[").ok).toBe(false);
+  });
+
+  it("answers the drawer's queries with an error, never a throw", () => {
+    let api: ViewerApi | undefined;
+    mountWith(DATA, {
+      onApi: (a) => {
+        api = a;
+      },
+    });
+    expect(applyFromDrawer(api!, "$.items[*].id")).toEqual({ ok: true, count: 3 });
+    expect(applyFromDrawer(api!, "$.items[")).toMatchObject({ ok: false, error: expect.stringMatching(/at character/) });
+    expect(applyFromDrawer(api!, `$${".a".repeat(20_000)}`)).toMatchObject({ ok: false, error: expect.stringMatching(/too long/) });
+    const failing = {
+      applyQuery: () => {
+        throw new RangeError("Maximum call stack size exceeded");
+      },
+    };
+    expect(applyFromDrawer(failing, ".a")).toEqual({ ok: false, error: "The query could not run: Maximum call stack size exceeded" });
   });
 
   it("leaves the query, types and diff tools out of CSV documents", () => {

@@ -12,13 +12,141 @@ export type FetchTextResult = { ok: true; text: string } | { ok: false; error: s
 export interface FetchTextRequest {
   type: typeof FETCH_TEXT_MESSAGE;
   url: string;
+  /** The origin of the page asking: the background checks it against the sender before using it. */
+  pageOrigin?: string;
 }
 
 export const isFetchTextRequest = (m: unknown): m is FetchTextRequest =>
   typeof m === "object" &&
   m !== null &&
   (m as FetchTextRequest).type === FETCH_TEXT_MESSAGE &&
-  typeof (m as FetchTextRequest).url === "string";
+  typeof (m as FetchTextRequest).url === "string" &&
+  ((m as FetchTextRequest).pageOrigin === undefined || typeof (m as FetchTextRequest).pageOrigin === "string");
+
+/* Local network hosts */
+
+/** IPv4 ranges a web page should not reach through the extension: [first octets as a number, prefix length]. */
+const LOCAL_V4: [number, number][] = [
+  [0x00000000, 8], // 0.0.0.0/8, "this network" (0.0.0.0 reaches the machine itself)
+  [0x0a000000, 8], // 10/8, private
+  [0x64400000, 10], // 100.64/10, carrier-grade NAT
+  [0x7f000000, 8], // 127/8, loopback
+  [0xa9fe0000, 16], // 169.254/16, link-local (cloud metadata endpoints)
+  [0xac100000, 12], // 172.16/12, private
+  [0xc0000000, 24], // 192.0.0/24, IETF protocol assignments
+  [0xc0a80000, 16], // 192.168/16, private
+  [0xc6120000, 15], // 198.18/15, benchmarking
+  [0xe0000000, 3], // 224/3, multicast and reserved, broadcast included
+];
+
+function v4Number(host: string): number | null {
+  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+  if (!m) return null;
+  const parts = m.slice(1).map(Number);
+  if (parts.some((p) => p > 255)) return null;
+  return ((parts[0]! << 24) | (parts[1]! << 16) | (parts[2]! << 8) | parts[3]!) >>> 0;
+}
+
+const isLocalV4 = (n: number) => LOCAL_V4.some(([base, bits]) => n >>> (32 - bits) === base >>> (32 - bits));
+
+/** The 8 hextets of a canonical IPv6 address (as the URL parser writes it, brackets removed), or null. */
+function v6Hextets(host: string): number[] | null {
+  if (!host.includes(":")) return null;
+  const [head, tail, extra] = host.split("::");
+  if (extra !== undefined) return null;
+  const words = (s: string | undefined): number[] | null => {
+    if (!s) return [];
+    const out: number[] = [];
+    for (const w of s.split(":")) {
+      const v4 = v4Number(w);
+      if (v4 !== null) out.push(v4 >>> 16, v4 & 0xffff);
+      else if (/^[0-9a-f]{1,4}$/i.test(w)) out.push(Number.parseInt(w, 16));
+      else return null;
+    }
+    return out;
+  };
+  const a = words(head);
+  const b = words(tail);
+  if (!a || !b) return null;
+  if (tail === undefined) return a.length === 8 ? a : null;
+  const fill = 8 - a.length - b.length;
+  return fill < 1 ? null : [...a, ...Array<number>(fill).fill(0), ...b];
+}
+
+function isLocalV6(h: number[]): boolean {
+  const zeros = (from: number, to: number) => h.slice(from, to).every((x) => x === 0);
+  if (zeros(0, 8)) return true; // ::, unspecified
+  if (zeros(0, 7) && h[7] === 1) return true; // ::1, loopback
+  // IPv4-mapped (::ffff:a.b.c.d), IPv4-compatible (::a.b.c.d) and NAT64 (64:ff9b::a.b.c.d): judged by their IPv4 address.
+  const embedded = ((h[6]! << 16) | h[7]!) >>> 0;
+  if (zeros(0, 5) && (h[5] === 0xffff || h[5] === 0)) return isLocalV4(embedded);
+  if (h[0] === 0x64 && h[1] === 0xff9b && zeros(2, 6)) return isLocalV4(embedded);
+  if ((h[0]! & 0xfe00) === 0xfc00) return true; // fc00::/7, unique local
+  if ((h[0]! & 0xffc0) === 0xfe80) return true; // fe80::/10, link-local
+  if ((h[0]! & 0xffc0) === 0xfec0) return true; // fec0::/10, site-local (deprecated)
+  return (h[0]! & 0xff00) === 0xff00; // ff00::/8, multicast
+}
+
+/**
+ * Whether a host is on the local machine or network: localhost and *.localhost, loopback, private,
+ * carrier-grade NAT, link-local and other special IPv4 ranges, and their IPv6 counterparts
+ * (IPv4-mapped addresses included). Decimal, octal and hex IPv4 forms (`2130706433`, `0177.0.0.1`)
+ * are read as the URL parser reads them.
+ */
+export function isLocalNetworkHost(host: string): boolean {
+  let name = host.trim().toLowerCase();
+  if (!name) return false;
+  try {
+    // The URL parser canonicalizes IPv4 (decimal, octal, hex, short forms) and IPv6 hosts.
+    name = new URL(`http://${name.includes(":") && !name.startsWith("[") ? `[${name}]` : name}/`).hostname;
+  } catch {
+    return false;
+  }
+  name = name.replace(/\.+$/, "");
+  if (name === "localhost" || name.endsWith(".localhost")) return true;
+  if (name.startsWith("[") && name.endsWith("]")) {
+    const h = v6Hextets(name.slice(1, -1));
+    return h ? isLocalV6(h) : true;
+  }
+  const v4 = v4Number(name);
+  return v4 !== null && isLocalV4(v4);
+}
+
+/**
+ * The origin of the page that sent a message, taken from the browser's `sender` (not from the
+ * message), or null when the message claims another one or the sender has none.
+ */
+export function verifiedPageOrigin(claimed: string | undefined, sender: { origin?: string; url?: string }): string | null {
+  let origin = sender.origin;
+  if (!origin && sender.url) {
+    try {
+      origin = new URL(sender.url).origin;
+    } catch {
+      origin = undefined;
+    }
+  }
+  if (!origin || origin === "null") return null;
+  return claimed === undefined || claimed === origin ? origin : null;
+}
+
+/**
+ * Whether a page on `pageOrigin` may have the background fetch `target`: always for public hosts;
+ * for local network hosts only when the page itself is on one (a developer working locally), so a
+ * public page cannot use the extension to reach the user's router, localhost services or cloud
+ * metadata endpoints. DNS rebinding (a public name that resolves to a private address) is out of
+ * scope: the background cannot see the address a name resolves to.
+ */
+export function mayReach(target: URL, pageOrigin: string | null): boolean {
+  if (!isLocalNetworkHost(target.hostname)) return true;
+  if (!pageOrigin) return false;
+  try {
+    return isLocalNetworkHost(new URL(pageOrigin).hostname);
+  } catch {
+    return false;
+  }
+}
+
+const LOCAL_REFUSED = "devkit does not fetch local network addresses for a page that is not on the local network itself.";
 
 const mb = (bytes: number) => `${Math.round(bytes / 1024 / 1024)} MB`;
 
@@ -77,9 +205,15 @@ function describe(error: unknown): string {
 }
 
 /** Fetches `url` as text: http(s) only, redirects followed, a text content type, 10 MB at most, 15 s at most. */
-async function fetchText(url: string, credentials: RequestCredentials, fetcher: typeof fetch): Promise<FetchTextResult> {
+async function fetchText(
+  url: string,
+  credentials: RequestCredentials,
+  fetcher: typeof fetch,
+  allowed: (target: URL) => boolean = () => true,
+): Promise<FetchTextResult> {
   const target = httpUrl(url);
   if (typeof target === "string") return { ok: false, error: target };
+  if (!allowed(target)) return { ok: false, error: LOCAL_REFUSED };
   try {
     const res = await fetcher(target.href, {
       credentials,
@@ -87,6 +221,18 @@ async function fetchText(url: string, credentials: RequestCredentials, fetcher: 
       signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
       headers: { Accept: "application/json, text/*;q=0.9, */*;q=0.5" },
     });
+    // A redirect to a local address: the request went out (the background cannot follow redirects one by
+    // one), but its answer is not handed back.
+    let final: URL | null = null;
+    try {
+      final = res.url ? new URL(res.url) : null;
+    } catch {
+      final = null;
+    }
+    if (final && !allowed(final)) {
+      await res.body?.cancel().catch(() => undefined);
+      return { ok: false, error: LOCAL_REFUSED };
+    }
     if (!res.ok) return { ok: false, error: `The server answered ${res.status}${res.statusText ? ` ${res.statusText}` : ""}.` };
     const type = res.headers.get("content-type");
     if (!isTextContentType(type)) return { ok: false, error: `Not a text document (${type}).` };
@@ -97,11 +243,13 @@ async function fetchText(url: string, credentials: RequestCredentials, fetcher: 
 }
 
 /**
- * The background's handler for `devkit:fetch-text`: fetches any http(s) URL without cookies
- * (`credentials: "omit"`), so a page cannot use it to read another site as the user.
+ * The background's handler for `devkit:fetch-text`: fetches an http(s) URL without cookies
+ * (`credentials: "omit"`), so a page cannot use it to read another site as the user. Local network
+ * hosts (see `mayReach`) are fetched only for a page on the local network itself: `pageOrigin` must
+ * come from the message's sender, checked with `verifiedPageOrigin`, never from the message alone.
  */
-export function handleFetchText(url: string, fetcher: typeof fetch = fetch): Promise<FetchTextResult> {
-  return fetchText(url, "omit", fetcher);
+export function handleFetchText(url: string, pageOrigin: string | null, fetcher: typeof fetch = fetch): Promise<FetchTextResult> {
+  return fetchText(url, "omit", fetcher, (target) => mayReach(target, pageOrigin));
 }
 
 /** From a content script: the page's own origin with its cookies. */

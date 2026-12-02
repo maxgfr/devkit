@@ -39,6 +39,12 @@ export interface MountOptions {
   url?: string;
   /** What the extension around the viewer offers it. */
   services?: ViewerServices;
+  /**
+   * Tests only (happy-dom dispatches untrusted events): let scripted clicks and key presses use the
+   * controls that start network or model work (Diff's Fetch, Ask AI). Never set in the extension:
+   * the shadow root is open, so the page could otherwise script them.
+   */
+  allowUntrustedEvents?: boolean;
 }
 
 export interface ViewerServices {
@@ -71,6 +77,21 @@ export interface ViewerApi {
   aiNonce(): string | null;
   /** Closes the AI drawer (its page goes away, which stops any answer being streamed). */
   closeAi(): void;
+}
+
+/** Runs the drawer's query in the viewer: whatever goes wrong comes back as an error, never as a throw. */
+export function applyFromDrawer(
+  api: Pick<ViewerApi, "applyQuery">,
+  query: string,
+): { ok: true; count: number } | { ok: false; error: string } {
+  try {
+    const parsed = parseQuery(query);
+    if (!parsed.ok) return { ok: false, error: `${parsed.error} (at character ${parsed.at + 1})` };
+    const result = api.applyQuery(query);
+    return result.ok ? { ok: true, count: result.count ?? 0 } : { ok: false, error: result.error ?? "The query failed." };
+  } catch (e) {
+    return { ok: false, error: `The query could not run: ${e instanceof Error ? e.message : String(e)}` };
+  }
 }
 
 /** Width of the AI drawer, in CSS pixels: default, and bounds when resized. */
@@ -349,6 +370,7 @@ export function mountDataViewer(doc: Document = document, opts: MountOptions = {
     contentType,
     model,
     services: opts.services ?? {},
+    allowUntrustedEvents: opts.allowUntrustedEvents === true,
     build: () => buildModel(format, source, url),
   });
   opts.services?.onApi?.(api);
@@ -392,6 +414,8 @@ interface ViewerInput {
   /** Null when the document was too large to parse up front. */
   model: FormatModel | null;
   services: ViewerServices;
+  /** See `MountOptions.allowUntrustedEvents`. */
+  allowUntrustedEvents: boolean;
   build: () => FormatModel;
 }
 
@@ -402,6 +426,11 @@ const QUERY_PLACEHOLDER = "$.items[?@.price > 10].name  or  .items[] | select(.o
 
 function createViewer(doc: Document, shadow: ShadowRoot, host: HTMLElement, input: ViewerInput): ViewerApi {
   const { text, format, services } = input;
+  /**
+   * The shadow root is open, so the page can script the viewer's controls: those that start network
+   * or model work act only on the user's own clicks and key presses (`isTrusted`).
+   */
+  const trusted = (event: Event) => event.isTrusted || input.allowUntrustedEvents;
   let model = input.model;
   const label = FORMAT_LABELS[format];
   const { el, button } = elementFactory(doc);
@@ -586,7 +615,10 @@ function createViewer(doc: Document, shadow: ShadowRoot, host: HTMLElement, inpu
     askBtn.setAttribute("aria-pressed", "false");
     askBtn.setAttribute("aria-expanded", "false");
     askBtn.setAttribute("aria-controls", "devkit-ai-drawer");
-    askBtn.addEventListener("click", () => (ai ? closeAi() : openAi()));
+    askBtn.addEventListener("click", (event) => {
+      if (ai) closeAi();
+      else if (trusted(event)) openAi();
+    });
     // Escape closes the drawer, unless a field of the viewer uses it (clearing the filter or the query).
     doc.addEventListener("keydown", (event) => {
       if (event.key !== "Escape" || !ai || event.defaultPrevented) return;
@@ -801,7 +833,15 @@ function createViewer(doc: Document, shadow: ShadowRoot, host: HTMLElement, inpu
       return { ok: false, error: `${parsed.error} (at character ${parsed.at + 1})` };
     }
     showQueryError(null);
-    const hits = runQuery(parsed.query, model!.value, MAX_QUERY_RESULTS);
+    let hits: QueryHit[];
+    try {
+      hits = runQuery(parsed.query, model!.value, MAX_QUERY_RESULTS);
+    } catch (e) {
+      // A query the evaluator could not finish (a document nested past the call stack): said, not thrown.
+      const error = `The query could not run: ${e instanceof RangeError ? "the document is nested too deeply" : e instanceof Error ? e.message : String(e)}`;
+      showQueryError(error);
+      return { ok: false, error };
+    }
     const n = hits.length;
     queryStatus.textContent =
       n >= MAX_QUERY_RESULTS
@@ -837,6 +877,7 @@ function createViewer(doc: Document, shadow: ShadowRoot, host: HTMLElement, inpu
           : createDiffPanel(ctx, {
               getValue: () => model?.value,
               fetchText: services.fetchText ? (url) => services.fetchText!(url) : undefined,
+              trusted,
             });
       openPanel = { id, panel };
       panelArea.append(panel.el);

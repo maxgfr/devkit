@@ -4,7 +4,7 @@ import { DATA_AI_PAGE, isDataAiRequest, viewerMessage } from "../lib/data-ai";
 import { DATA_VIEWER_FILE, DATA_VIEWER_MESSAGE } from "../lib/data-viewer";
 import { dataViewerAuto } from "../lib/data-viewer-settings";
 import { loadEnvs, matchEnv, showRibbon } from "../lib/envs";
-import { handleFetchText, isFetchTextRequest } from "../lib/fetch-text";
+import { handleFetchText, isFetchTextRequest, verifiedPageOrigin } from "../lib/fetch-text";
 import { JSON_VIEWER_SCRIPT_IDS } from "../lib/json-viewer";
 import { installMockSession } from "../lib/mock-session";
 import { hasPermission } from "../lib/permissions";
@@ -144,7 +144,13 @@ export default defineBackground(() => {
   browser.runtime.onMessage.addListener((message: unknown, sender, sendResponse) => {
     if (!isFetchTextRequest(message) || sender.id !== browser.runtime.id || sender.tab?.id === undefined) return;
     if (sender.url?.startsWith(browser.runtime.getURL("/"))) return;
-    handleFetchText(message.url).then(sendResponse, (e) => sendResponse({ ok: false, error: String(e) }));
+    // The page's origin from the browser's sender: the message's own claim is only cross-checked.
+    const pageOrigin = verifiedPageOrigin(message.pageOrigin, sender);
+    if (message.pageOrigin !== undefined && !pageOrigin) {
+      sendResponse({ ok: false, error: "devkit could not tell which page asked: reload it and try again." });
+      return;
+    }
+    handleFetchText(message.url, pageOrigin).then(sendResponse, (e) => sendResponse({ ok: false, error: String(e) }));
     return true;
   });
 

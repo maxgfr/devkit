@@ -51,8 +51,13 @@ Not supported: regular expressions (match, test, search), other functions, assig
 string interpolation, object or array construction. < and > compare numbers with numbers and
 strings with strings only. A missing member reads as null in jq-lite and as nothing in JSONPath.`;
 
+/** Characters a query may hold. */
+export const MAX_QUERY_CHARS = 4000;
+
 /** Parses a query; `at` is the 0-based offset of the problem. */
 export function parseQuery(src: string): ParseResult {
+  if (src.length > MAX_QUERY_CHARS)
+    return { ok: false, error: `Query too long (more than ${MAX_QUERY_CHARS.toLocaleString("en-US")} characters)`, at: MAX_QUERY_CHARS };
   const c = new Cursor(src);
   try {
     c.ws();
@@ -79,8 +84,8 @@ export function runQuery(query: Query, value: unknown, limit = 10_000): QueryHit
   if (limit <= 0) return hits;
   const root: QueryHit = { path: "$", value };
   steps = 0;
-  const results = query.syntax === "jsonpath" ? evalPath(query.path, root, root) : evalJq(query.expr, root);
   try {
+    const results = query.syntax === "jsonpath" ? evalPath(query.path, root, root) : evalJq(query.expr, root);
     for (const hit of results) {
       hits.push(hit);
       if (hits.length >= limit) break;
@@ -151,11 +156,20 @@ class QueryError extends Error {
   }
 }
 
+// Limits that keep the parser and the (recursive) evaluator far from the call stack's size: a query
+// past them is refused with a message instead of overflowing the stack.
 const MAX_NESTING = 100;
+/** Segments of one JSONPath path, or steps of one jq path. */
+const MAX_SEGMENTS = 100;
+/** Pipes in one jq chain, or && / || / and / or operators in one condition. */
+const MAX_CHAIN = 100;
+/** Parts (segments, selectors, operators, terms) in the whole query. */
+const MAX_PARTS = 500;
 
 class Cursor {
   pos = 0;
   depth = 0;
+  parts = 0;
   constructor(readonly src: string) {}
   peek(offset = 0): string {
     return this.src[this.pos + offset] ?? "";
@@ -191,6 +205,15 @@ class Cursor {
   }
   leave(): void {
     this.depth--;
+  }
+  /** One more part of the query. */
+  part(): void {
+    if (++this.parts > MAX_PARTS) throw this.fail(`Query too complex (more than ${MAX_PARTS} parts)`);
+  }
+  /** The `n`th link of a chain of `what`, refused past `max`. */
+  link(n: number, what: string, max = MAX_CHAIN): void {
+    this.part();
+    if (n > max) throw this.fail(`Too many ${what} (more than ${max})`);
   }
 }
 
@@ -283,6 +306,7 @@ function parseSegments(c: Cursor): Segment[] {
   for (;;) {
     const save = c.pos;
     c.ws();
+    if (c.peek() === "." || c.peek() === "[") c.link(segments.length + 1, "path segments", MAX_SEGMENTS);
     if (c.eat("..")) {
       if (c.peek() === "[") segments.push({ descendant: true, selectors: parseBracket(c) });
       else if (c.eat("*")) segments.push({ descendant: true, selectors: [{ kind: "wildcard" }] });
@@ -312,6 +336,7 @@ function parseBracket(c: Cursor): Selector[] {
 }
 
 function parseSelector(c: Cursor): Selector {
+  c.part();
   const ch = c.peek();
   if (isQuote(ch)) return { kind: "name", name: readString(c) };
   if (c.eat("*")) return { kind: "wildcard" };
@@ -336,24 +361,27 @@ function parseIndexOrSlice(c: Cursor, withStep: boolean): Selector & { kind: "in
 
 function parseOr(c: Cursor): Logical {
   let left = parseAnd(c);
-  for (;;) {
+  for (let n = 1; ; n++) {
     c.ws();
     if (!c.eat("||")) return left;
+    c.link(n, "|| operators");
     left = { kind: "or", left, right: parseAnd(c) };
   }
 }
 
 function parseAnd(c: Cursor): Logical {
   let left = parseUnary(c);
-  for (;;) {
+  for (let n = 1; ; n++) {
     c.ws();
     if (!c.eat("&&")) return left;
+    c.link(n, "&& operators");
     left = { kind: "and", left, right: parseUnary(c) };
   }
 }
 
 function parseUnary(c: Cursor): Logical {
   c.enter();
+  c.part();
   c.ws();
   let out: Logical;
   if (c.peek() === "!" && c.peek(1) !== "=") {
@@ -407,9 +435,10 @@ function parseOperand(c: Cursor): Operand {
 
 function parsePipe(c: Cursor): JqExpr {
   let left = parseTerm(c);
-  for (;;) {
+  for (let n = 1; ; n++) {
     c.ws();
     if (c.peek() !== "|" || c.peek(1) === "|") return left;
+    c.link(n, "pipes");
     c.pos++;
     left = { kind: "pipe", left, right: parseTerm(c) };
   }
@@ -419,6 +448,7 @@ const JQ_BUILTINS = new Set(["keys", "length", "not"]);
 
 function parseTerm(c: Cursor): JqExpr {
   c.enter();
+  c.part();
   c.ws();
   const ch = c.peek();
   let out: JqExpr;
@@ -452,6 +482,7 @@ function parsePathTerm(c: Cursor): JqExpr {
   if (c.eat(".")) return { kind: "recurse" };
   const steps: JqStep[] = [];
   const afterDot = () => {
+    c.link(steps.length + 1, "path steps", MAX_SEGMENTS);
     if (isNameFirst(c.peek())) steps.push({ kind: "field", name: readName(c) });
     else if (isQuote(c.peek())) steps.push({ kind: "field", name: readString(c) });
     else if (c.peek() === "[") steps.push(parseJqBracket(c));
@@ -463,8 +494,10 @@ function parsePathTerm(c: Cursor): JqExpr {
     if (c.peek() === "." && (isNameFirst(c.peek(1)) || isQuote(c.peek(1)) || c.peek(1) === "[")) {
       c.pos++;
       afterDot();
-    } else if (c.peek() === "[") steps.push(parseJqBracket(c));
-    else return { kind: "path", steps };
+    } else if (c.peek() === "[") {
+      c.link(steps.length + 1, "path steps", MAX_SEGMENTS);
+      steps.push(parseJqBracket(c));
+    } else return { kind: "path", steps };
   }
 }
 
@@ -485,24 +518,27 @@ function parseJqBracket(c: Cursor): JqStep {
 
 function parseCondOr(c: Cursor): JqCond {
   let left = parseCondAnd(c);
-  for (;;) {
+  for (let n = 1; ; n++) {
     c.ws();
     if (!c.eatWord("or") && !c.eat("||")) return left;
+    c.link(n, "or operators");
     left = { kind: "or", left, right: parseCondAnd(c) };
   }
 }
 
 function parseCondAnd(c: Cursor): JqCond {
   let left = parseCondUnary(c);
-  for (;;) {
+  for (let n = 1; ; n++) {
     c.ws();
     if (!c.eatWord("and") && !c.eat("&&")) return left;
+    c.link(n, "and operators");
     left = { kind: "and", left, right: parseCondUnary(c) };
   }
 }
 
 function parseCondUnary(c: Cursor): JqCond {
   c.enter();
+  c.part();
   c.ws();
   let out: JqCond;
   if (c.eatWord("not") || (c.peek() === "!" && c.peek(1) !== "=" && c.eat("!"))) out = { kind: "not", cond: parseCondUnary(c) };
@@ -652,14 +688,26 @@ function operandValue(op: Operand, current: QueryHit, root: QueryHit): Maybe {
   return sizeOf(operandValue(op.arg, current, root));
 }
 
+/** Structural equality of two JSON values, with an explicit stack: deep documents cannot overflow the call stack. */
 function deepEqual(a: unknown, b: unknown): boolean {
-  if (a === b) return true;
-  if (Array.isArray(a)) return Array.isArray(b) && a.length === b.length && a.every((x, i) => deepEqual(x, b[i]));
-  if (isObject(a) && isObject(b)) {
-    const keys = Object.keys(a);
-    return keys.length === Object.keys(b).length && keys.every((k) => hasOwn(b, k) && deepEqual(a[k], b[k]));
+  const stack: [unknown, unknown][] = [[a, b]];
+  while (stack.length) {
+    const [x, y] = stack.pop()!;
+    if (x === y) continue;
+    tick();
+    if (Array.isArray(x)) {
+      if (!Array.isArray(y) || x.length !== y.length) return false;
+      for (let i = 0; i < x.length; i++) stack.push([x[i], y[i]]);
+    } else if (isObject(x) && isObject(y)) {
+      const keys = Object.keys(x);
+      if (keys.length !== Object.keys(y).length) return false;
+      for (const k of keys) {
+        if (!hasOwn(y, k)) return false;
+        stack.push([x[k], y[k]]);
+      }
+    } else return false;
   }
-  return false;
+  return true;
 }
 
 /** RFC 9535 comparison: no coercion, `Nothing` equals only `Nothing`, order only between numbers or between strings. */

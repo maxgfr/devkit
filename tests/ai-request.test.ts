@@ -213,7 +213,7 @@ describe("request tools without a model", () => {
     expect(responseTypes(info({ responseBody: "<html></html>" }))).toBeNull();
     const { info: i, gql } = graphql();
     expect(responseTypes(i, gql)).toContain("GetUserResult");
-    expect(responseTypeName("https://x.com/")).toBe("Response");
+    expect(responseTypeName("https://x.com/")).toBe("ApiResponse");
   });
 
   it("reads the mock body of an answer only when its json block parses", () => {
