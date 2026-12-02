@@ -311,6 +311,14 @@ export function mockFromResponse(r: { method: string; url: string; status?: numb
   });
 }
 
+/**
+ * The stored mock list with `mock` added first, as the Mocks panel adds them: the first match wins,
+ * so the new mock takes over from older ones on the same URL. `stored` is what storage.local holds.
+ */
+export function addMock(stored: unknown, mock: Mock): Mock[] {
+  return [mock, ...(Array.isArray(stored) ? (stored as Mock[]) : [])];
+}
+
 /** Mocks from an exported file: a list, or `{ mocks: [...] }`. Fresh ids; unknown fields dropped. */
 export function importMocks(data: unknown): Mock[] {
   const list = Array.isArray(data) ? data : (data as { mocks?: unknown } | null)?.mocks;

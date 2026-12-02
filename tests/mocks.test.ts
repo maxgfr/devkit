@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { requestMock } from "../src/lib/ai/request";
 import {
+  addMock,
   bodyWarning,
   compilePattern,
   exportMocks,
@@ -234,5 +236,34 @@ describe("request log", () => {
     for (let i = 0; i < LOG_CAP + 5; i++) log = upsertLog(log, { id: String(i), url: `/r/${i}`, outcome: "pending" });
     expect(log).toHaveLength(LOG_CAP);
     expect(log[0]!.url).toBe(`/r/${LOG_CAP + 4}`);
+  });
+});
+
+describe("saving a mock from a DevTools request", () => {
+  const entry = {
+    method: "GET",
+    url: "https://api.example.com/v1/users/42?include=posts",
+    status: 201,
+    requestHeaders: [],
+    responseHeaders: [{ name: "Content-Type", value: "application/json; charset=utf-8" }],
+    responseBody: '{"id":42,"name":"Jane"}',
+    mimeType: "application/json; charset=utf-8",
+  };
+
+  it("adds it first to the stored list, as the Mocks panel does, so it wins over older mocks", () => {
+    const older = newMock({ match: "api.example.com/v1/users", body: "{}" });
+    const mock = requestMock(entry);
+    const list = addMock([older], mock);
+    expect(list.map((m) => m.id)).toEqual([mock.id, older.id]);
+    expect(findMock(list, "GET", entry.url)?.id).toBe(mock.id);
+    expect(mock).toMatchObject({ method: "GET", match: "api.example.com/v1/users/42", status: 201, contentType: "application/json" });
+    expect(mock.body).toBe('{\n  "id": 42,\n  "name": "Jane"\n}');
+    expect(mockProblem(mock)).toBeNull();
+  });
+
+  it("starts a list when nothing is stored yet", () => {
+    const mock = requestMock(entry);
+    expect(addMock(undefined, mock)).toEqual([mock]);
+    expect(addMock({ not: "a list" }, mock)).toEqual([mock]);
   });
 });

@@ -94,7 +94,16 @@ function useMockList(): [Mock[], (next: Mock[]) => void, boolean] {
       setMocks((r[MOCKS_KEY] as Mock[] | undefined) ?? []);
       setReady(true);
     });
-    return flush;
+    // Mocks saved from another page (the DevTools panel's "Save as mock"): shown unless an edit here is about to be saved.
+    const onChanged = (changes: Record<string, { newValue?: unknown }>, area: string) => {
+      if (area === "local" && MOCKS_KEY in changes && !pending.current)
+        setMocks((changes[MOCKS_KEY]!.newValue as Mock[] | undefined) ?? []);
+    };
+    browser.storage.onChanged.addListener(onChanged);
+    return () => {
+      browser.storage.onChanged.removeListener(onChanged);
+      flush();
+    };
   }, [flush]);
   const save = useCallback(
     (next: Mock[]) => {

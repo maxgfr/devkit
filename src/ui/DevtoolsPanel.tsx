@@ -4,6 +4,7 @@ import { EXPORTERS, type ExportFormat, type HarRequestLike } from "../lib/har";
 import { parseJson } from "../lib/utils/json";
 import { GraphqlView, graphqlRowsOf } from "./devtools-graphql";
 import { Button, bytes, Code, download, Empty, JsonTree, KV, msText, ToastProvider } from "./components";
+import { AskAiPane, requestInfoOf } from "./devtools-ai";
 
 export interface Entry {
   id: number;
@@ -30,6 +31,11 @@ function Panel() {
   const [selected, setSelected] = useState<Entry | null>(null);
   const [format, setFormat] = useState<ExportFormat>("curl");
   const [body, setBody] = useState<string | null>(null);
+  // The body as the model may read it: undefined while read, null when Chrome kept none or only base64.
+  const [textBody, setTextBody] = useState<string | null | undefined>(undefined);
+  const [detail, setDetail] = useState<"details" | "ai">("details");
+  // Mounted once opened, then kept while the other tab shows: switching back keeps the answer streaming.
+  const [aiOpened, setAiOpened] = useState(false);
   const [view, setView] = useState<"requests" | "graphql">("requests");
   useEffect(() => {
     const net = browser.devtools.network;
@@ -45,7 +51,11 @@ function Panel() {
   }, []);
   useEffect(() => {
     setBody(null);
-    selected?.getContent?.((content, encoding) => setBody(encoding === "base64" ? `[base64, ${content.length} chars]` : content));
+    setTextBody(selected?.getContent ? undefined : null);
+    selected?.getContent?.((content, encoding) => {
+      setBody(encoding === "base64" ? `[base64, ${content.length} chars]` : content);
+      setTextBody(encoding === "base64" ? null : (content ?? null));
+    });
   }, [selected]);
   const types = useMemo(() => Array.from(new Set(entries.map((e) => e._resourceType ?? "other"))).sort(), [entries]);
   const shown = entries.filter(
@@ -143,36 +153,60 @@ function Panel() {
                   ✕
                 </Button>
               </div>
-              <div className="row">
-                {(Object.keys(EXPORTERS) as ExportFormat[]).map((f) => (
-                  <Button key={f} size="small" variant={f === format ? "primary" : undefined} onClick={() => setFormat(f)}>
-                    {f === "curl" ? "cURL" : f === "httpie" ? "HTTPie" : f[0]!.toUpperCase() + f.slice(1)}
-                  </Button>
-                ))}
-              </div>
-              <Code text={EXPORTERS[format](selected.request)} maxHeight={220} />
-              <h3>
-                Response {selected.response.status} {selected.response.statusText}
-              </h3>
-              <KV rows={selected.response.headers.map((h) => [h.name, h.value])} />
-              <h3>Request headers</h3>
-              <KV rows={selected.request.headers.map((h) => [h.name, h.value])} />
-              {selected.request.postData?.text ? (
+              <nav className="subnav" aria-label="Request detail">
+                <button type="button" aria-pressed={detail === "details"} onClick={() => setDetail("details")}>
+                  Details
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={detail === "ai"}
+                  onClick={() => {
+                    setDetail("ai");
+                    setAiOpened(true);
+                  }}
+                >
+                  Ask AI
+                </button>
+              </nav>
+              {aiOpened ? (
+                <div style={{ display: detail === "ai" ? "block" : "none" }}>
+                  <AskAiPane key={selected.id} info={requestInfoOf(selected, textBody)} />
+                </div>
+              ) : null}
+              {detail === "details" ? (
                 <>
-                  <h3>Request body</h3>
-                  <Code text={selected.request.postData.text} />
+                  <div className="row">
+                    {(Object.keys(EXPORTERS) as ExportFormat[]).map((f) => (
+                      <Button key={f} size="small" variant={f === format ? "primary" : undefined} onClick={() => setFormat(f)}>
+                        {f === "curl" ? "cURL" : f === "httpie" ? "HTTPie" : f[0]!.toUpperCase() + f.slice(1)}
+                      </Button>
+                    ))}
+                  </div>
+                  <Code text={EXPORTERS[format](selected.request)} maxHeight={220} />
+                  <h3>
+                    Response {selected.response.status} {selected.response.statusText}
+                  </h3>
+                  <KV rows={selected.response.headers.map((h) => [h.name, h.value])} />
+                  <h3>Request headers</h3>
+                  <KV rows={selected.request.headers.map((h) => [h.name, h.value])} />
+                  {selected.request.postData?.text ? (
+                    <>
+                      <h3>Request body</h3>
+                      <Code text={selected.request.postData.text} />
+                    </>
+                  ) : null}
+                  <h3>Response body</h3>
+                  {body === null ? (
+                    <Empty>…</Empty>
+                  ) : json?.ok ? (
+                    <div className="tree card">
+                      <JsonTree value={json.value} />
+                    </div>
+                  ) : (
+                    <Code text={body.slice(0, 200_000)} />
+                  )}
                 </>
               ) : null}
-              <h3>Response body</h3>
-              {body === null ? (
-                <Empty>…</Empty>
-              ) : json?.ok ? (
-                <div className="tree card">
-                  <JsonTree value={json.value} />
-                </div>
-              ) : (
-                <Code text={body.slice(0, 200_000)} />
-              )}
             </div>
           ) : null}
         </div>
