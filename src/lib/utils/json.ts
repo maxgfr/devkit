@@ -1,3 +1,5 @@
+import { inferShape, shapeToTypeScript } from "./schema";
+
 export interface JsonResult {
   ok: boolean;
   value?: unknown;
@@ -51,32 +53,9 @@ export function sortKeys(value: unknown): unknown {
   return value;
 }
 
-/** A TypeScript type describing a JSON value (handy for API responses). */
+/** TypeScript types describing a JSON value (handy for API responses): array items merged, see ./schema. */
 export function toTypeScript(value: unknown, name = "Root"): string {
-  const decls: string[] = [];
-  const pascal = (s: string) =>
-    s.replace(/(^|[^a-zA-Z0-9]+)([a-zA-Z0-9])/g, (_, __, c: string) => c.toUpperCase()).replace(/^\d/, "_$&") || "Item";
-  const typeOf = (v: unknown, hint: string): string => {
-    if (v === null) return "null";
-    if (Array.isArray(v)) {
-      if (!v.length) return "unknown[]";
-      const types = Array.from(new Set(v.map((x) => typeOf(x, hint))));
-      return types.length === 1 ? `${types[0]}[]` : `(${types.join(" | ")})[]`;
-    }
-    if (typeof v === "object") {
-      const iface = pascal(hint);
-      const fields = Object.entries(v as Record<string, unknown>).map(
-        ([k, x]) => `  ${/^[a-zA-Z_$][\w$]*$/.test(k) ? k : JSON.stringify(k)}: ${typeOf(x, k)};`,
-      );
-      const decl = `interface ${iface} {\n${fields.join("\n")}\n}`;
-      if (!decls.includes(decl)) decls.push(decl);
-      return iface;
-    }
-    return typeof v;
-  };
-  const root = typeOf(value, name);
-  if (root !== pascal(name)) decls.push(`type ${pascal(name)} = ${root};`);
-  return decls.reverse().join("\n\n");
+  return shapeToTypeScript(inferShape(value), name);
 }
 
 /** Every leaf as `path = value`, e.g. `$.items[0].id = 42`. */

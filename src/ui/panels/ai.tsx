@@ -1,27 +1,16 @@
 import type { ModelMessage } from "ai";
-import {
-  type Capabilities,
-  type Effort,
-  effortLevels,
-  ENDPOINT_PRESETS,
-  isConfigured,
-  type LlmSettings,
-  providerKindOf,
-  RESPONSE_LANGUAGES,
-} from "llm-connect";
+import { type Capabilities, type Effort, effortLevels, ENDPOINT_PRESETS, providerKindOf, RESPONSE_LANGUAGES } from "llm-connect";
 import { useLlmSettings } from "llm-connect/react";
 import type { UnifiedModel } from "llm-models";
 import { useEffect, useMemo, useRef, useState } from "react";
-import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
 import { estimateCost, formatUsd, unifiedModels } from "../../lib/ai/catalog";
 import { type ContextPart, contextBudget, PART_LABELS, renderContext } from "../../lib/ai/context";
 import { gatherContext } from "../../lib/ai/gather";
 import { AI_ACTIONS, type AiAction, SYSTEM_PROMPT } from "../../lib/ai/prompts";
-import { capabilitiesOf, streamAnswer } from "../../lib/ai/run";
 import { aiStore } from "../../lib/ai/settings";
 import { ensurePermission } from "../../lib/permissions";
-import { Button, Code, CopyButton, Empty, ErrorText, Notice, Section, useToast } from "../components";
+import { AnswerView, modelLabel, NoModel, useAnswer, useModel } from "../ai-chat";
+import { Button, Empty, ErrorText, Notice, Section, useToast } from "../components";
 import { useAsync, useStored } from "../hooks";
 import { AccessGate, usePage } from "../page";
 
@@ -230,81 +219,19 @@ export function AiSettings({ onSaved }: { onSaved?: () => void }) {
   );
 }
 
-/* Model status */
-
-function useModel() {
-  const store = aiStore();
-  const state = useLlmSettings(store);
-  useEffect(() => {
-    store.load();
-    const onStorage = (e: StorageEvent) => {
-      if (e.key === "devkit-ai") store.load();
-    };
-    window.addEventListener("storage", onStorage);
-    return () => window.removeEventListener("storage", onStorage);
-  }, [store]);
-  const settings: LlmSettings | null = state.saved && isConfigured(state.saved) ? (state.saved as LlmSettings) : null;
-  const caps = useAsync(
-    async () => (settings ? capabilitiesOf(settings) : null),
-    [settings?.model, settings?.customModel, settings?.providerId, settings?.customEndpoint],
-  );
-  return { settings, capabilities: caps.data ?? null, loading: caps.loading };
-}
-
-/* Chat */
-
-interface Turn {
-  role: "user" | "assistant";
-  display: string;
-  reasoning?: string;
-  error?: string;
-  stop?: string;
-  usage?: { inputTokens?: number; outputTokens?: number };
-}
-
-function Markdown({ text }: { text: string }) {
-  return (
-    <div className="markdown">
-      <ReactMarkdown
-        remarkPlugins={[remarkGfm]}
-        components={{
-          a: ({ node: _n, ...props }) => <a {...props} target="_blank" rel="noreferrer" />,
-          // Wide tables scroll inside the answer instead of being cut by the panel's edge.
-          table: ({ node: _n, ...props }) => (
-            <div className="md-table">
-              <table {...props} />
-            </div>
-          ),
-          pre: ({ node, children }) => {
-            const code =
-              node?.children?.[0] && "children" in node.children[0]
-                ? (node.children[0].children[0] as { value?: string } | undefined)?.value
-                : undefined;
-            return code !== undefined ? <Code text={code.replace(/\n$/, "")} /> : <pre>{children}</pre>;
-          },
-        }}
-      >
-        {text}
-      </ReactMarkdown>
-    </div>
-  );
-}
-
 const DEFAULT_CHAT_PARTS: ContextPart[] = ["text", "meta"];
 
 export function Ask({ params }: { params?: Record<string, string> }) {
   const page = usePage();
   const toast = useToast();
   const { settings, capabilities } = useModel();
-  const [turns, setTurns] = useState<Turn[]>([]);
-  const [history, setHistory] = useState<ModelMessage[]>([]);
+  const answer = useAnswer({ settings, capabilities });
+  const { turns, history, busy, setBusy } = answer;
   const [input, setInput] = useState("");
   const [actionInput, setActionInput] = useState<{ action: AiAction; value: string } | null>(null);
   const [parts, setParts] = useStored<ContextPart[]>("aiChatParts", DEFAULT_CHAT_PARTS);
   const [effort, setEffort] = useStored<string>("aiEffort", "");
   const [webSearch, setWebSearch] = useStored<boolean>("aiWebSearch", false);
-  const [busy, setBusy] = useState<string | null>(null);
-  const abort = useRef<AbortController | null>(null);
   const endRef = useRef<HTMLDivElement | null>(null);
   const handled = useRef<string | null>(null);
 
@@ -338,29 +265,7 @@ export function Ask({ params }: { params?: Record<string, string> }) {
           ],
         }
       : { role: "user", content };
-    const messages = [...history, userMessage];
-    setTurns((t) => [...t, { role: "user", display }, { role: "assistant", display: "" }]);
-    setBusy("Thinking…");
-    const ctrl = new AbortController();
-    abort.current = ctrl;
-    const patchLast = (fn: (t: Turn) => Turn) => setTurns((ts) => [...ts.slice(0, -1), fn(ts[ts.length - 1]!)]);
-    const outcome = await streamAnswer(
-      settings,
-      SYSTEM_PROMPT,
-      messages,
-      { effort: (effort || null) as Effort | null, webSearch, capabilities, signal: ctrl.signal },
-      {
-        onText: (delta) => {
-          setBusy(null);
-          patchLast((t) => ({ ...t, display: t.display + delta }));
-        },
-        onReasoning: (delta) => patchLast((t) => ({ ...t, reasoning: (t.reasoning ?? "") + delta })),
-      },
-    );
-    abort.current = null;
-    setBusy(null);
-    patchLast((t) => ({ ...t, error: outcome.error, stop: outcome.stop, usage: outcome.usage }));
-    if (!outcome.error && outcome.stop !== "aborted") setHistory([...messages, ...outcome.messages]);
+    await answer.ask({ system: SYSTEM_PROMPT, user: userMessage, display, effort: (effort || null) as Effort | null, webSearch });
   };
 
   const runAction = (action: AiAction, extra?: string, selection?: string) => {
@@ -381,9 +286,6 @@ export function Ask({ params }: { params?: Record<string, string> }) {
     if (action) runAction(action, undefined, params?.selection);
   }, [params, settings, capabilities, page.tab]);
 
-  // Leaving the panel drops the conversation: stop the stream too, so it does not keep spending tokens unseen.
-  useEffect(() => () => abort.current?.abort(), []);
-
   // biome-ignore lint/correctness/useExhaustiveDependencies: scroll on every new delta
   useEffect(() => {
     endRef.current?.scrollIntoView({ block: "end" });
@@ -391,16 +293,13 @@ export function Ask({ params }: { params?: Record<string, string> }) {
 
   if (!settings)
     return (
-      <>
-        <Notice kind="warn">No model configured yet. Pick a provider and paste a key, or point devkit at Ollama / LM Studio.</Notice>
+      <NoModel>
         <AiSettings />
-      </>
+      </NoModel>
     );
 
   const cost = capabilities?.cost;
-  const modelLine = settings.customEndpoint
-    ? `${settings.customModel} @ ${new URL(settings.customEndpoint).host}`
-    : `${settings.model} · ${settings.providerName ?? settings.providerId}`;
+  const modelLine = modelLabel(settings);
   const estimate = (chars: number) => {
     const tokens = Math.min(Math.ceil(chars / 4), Math.ceil(budget / 4));
     return `≈${(tokens / 1000).toFixed(1)}k tokens in · ${formatUsd(estimateCost(cost, tokens, 1500))}`;
@@ -446,14 +345,7 @@ export function Ask({ params }: { params?: Record<string, string> }) {
           ) : null}
           <span className="grow" />
           {turns.length ? (
-            <Button
-              size="small"
-              onClick={() => {
-                abort.current?.abort();
-                setTurns([]);
-                setHistory([]);
-              }}
-            >
+            <Button size="small" onClick={answer.reset}>
               New chat
             </Button>
           ) : null}
@@ -499,7 +391,7 @@ export function Ask({ params }: { params?: Record<string, string> }) {
           ) : null}
         </Section>
       ) : (
-        <div className="chat" role="log" aria-label="Conversation" aria-busy={abort.current !== null}>
+        <div className="chat" role="log" aria-label="Conversation" aria-busy={answer.running}>
           {turns.map((t, i) =>
             t.role === "user" ? (
               // biome-ignore lint/suspicious/noArrayIndexKey: conversation order
@@ -508,30 +400,7 @@ export function Ask({ params }: { params?: Record<string, string> }) {
               </div>
             ) : (
               // biome-ignore lint/suspicious/noArrayIndexKey: conversation order
-              <div key={i} className="msg assistant stack">
-                {t.reasoning ? (
-                  <details>
-                    <summary className="small muted">Reasoning</summary>
-                    <div className="reasoning">{t.reasoning}</div>
-                  </details>
-                ) : null}
-                {t.display ? <Markdown text={t.display} /> : !t.error ? <span className="muted">{busy ?? "…"}</span> : null}
-                {t.error ? <ErrorText error={t.error} /> : null}
-                {t.stop && t.stop !== "end" && !t.error ? (
-                  <span className="small t-warn">Stopped: {t.stop === "length" ? "output limit reached" : t.stop}</span>
-                ) : null}
-                {t.display && t.stop ? (
-                  <div className="row small muted">
-                    <CopyButton text={t.display} />
-                    {t.usage?.inputTokens !== undefined ? (
-                      <span>
-                        {t.usage.inputTokens} in · {t.usage.outputTokens} out ·{" "}
-                        {formatUsd(estimateCost(cost, t.usage.inputTokens ?? 0, t.usage.outputTokens ?? 0))}
-                      </span>
-                    ) : null}
-                  </div>
-                ) : null}
-              </div>
+              <AnswerView key={i} turn={t} busy={busy} cost={cost} />
             ),
           )}
           <div ref={endRef} />
@@ -566,8 +435,8 @@ export function Ask({ params }: { params?: Record<string, string> }) {
           style={{ fontFamily: "var(--sans)", fontSize: 13 }}
         />
         <div className="row">
-          {abort.current ? (
-            <Button onClick={() => abort.current?.abort()}>Stop</Button>
+          {answer.running ? (
+            <Button onClick={answer.stop}>Stop</Button>
           ) : (
             <Button
               variant="primary"

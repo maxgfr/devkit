@@ -9,6 +9,7 @@ import { diffLines } from "../../lib/utils/diff";
 import { type Codec, decodeWith, encodeWith } from "../../lib/utils/encode";
 import { HASH_ALGOS, hash, hmac, sri } from "../../lib/utils/hash";
 import { jsonPaths, parseJson, sortKeys, toTypeScript } from "../../lib/utils/json";
+import { inferShape, shapeToJsonSchema, shapeToZod } from "../../lib/utils/schema";
 import { decodeJwt } from "../../lib/utils/jwt";
 import { runRegex } from "../../lib/utils/regex";
 import { parseTime } from "../../lib/utils/time";
@@ -17,11 +18,13 @@ import { Button, Code, CopyButton, download, Empty, ErrorText, JsonTree, KV, Not
 import { useStored } from "../hooks";
 import { usePage } from "../page";
 
+const JSON_VIEW_LABELS: Record<string, string> = { ts: "TypeScript", schema: "JSON Schema", zod: "Zod", min: "Minify" };
+
 export function Json() {
   const page = usePage();
   const toast = useToast();
   const [text, setText] = useStored("util.json", "");
-  const [view, setView] = useState<"pretty" | "tree" | "ts" | "paths" | "min">("pretty");
+  const [view, setView] = useState<"pretty" | "tree" | "ts" | "schema" | "zod" | "paths" | "min">("pretty");
   const [sorted, setSorted] = useState(false);
   const parsed = useMemo(() => (text.trim() ? parseJson(text) : null), [text]);
   const value = parsed?.ok ? (sorted ? sortKeys(parsed.value) : parsed.value) : undefined;
@@ -33,9 +36,13 @@ export function Json() {
         ? JSON.stringify(value)
         : view === "ts"
           ? toTypeScript(value)
-          : view === "paths"
-            ? jsonPaths(value).join("\n")
-            : "";
+          : view === "schema"
+            ? JSON.stringify(shapeToJsonSchema(inferShape(value)), null, 2)
+            : view === "zod"
+              ? shapeToZod(inferShape(value))
+              : view === "paths"
+                ? jsonPaths(value).join("\n")
+                : "";
   return (
     <Section
       title="JSON"
@@ -77,9 +84,9 @@ export function Json() {
       {parsed?.ok ? (
         <>
           <div className="row">
-            {(["pretty", "tree", "min", "ts", "paths"] as const).map((v) => (
+            {(["pretty", "tree", "min", "ts", "schema", "zod", "paths"] as const).map((v) => (
               <Button key={v} size="small" variant={view === v ? "primary" : undefined} onClick={() => setView(v)}>
-                {v === "ts" ? "TypeScript" : v === "min" ? "Minify" : v[0]!.toUpperCase() + v.slice(1)}
+                {JSON_VIEW_LABELS[v] ?? v[0]!.toUpperCase() + v.slice(1)}
               </Button>
             ))}
             <label className="check small">
