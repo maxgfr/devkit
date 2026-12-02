@@ -1,0 +1,102 @@
+diff --git a/axe.js b/axe.js
+index 410d149f69df34e9a65b9d29f7fd1d744fc2a3cd..395e10b8d465b36a89a2b825a591dd80e2d82f4f 100644
+--- a/axe.js
++++ b/axe.js
+@@ -707,7 +707,7 @@
+         }
+         function attemptVertx() {
+           try {
+-            var vertx = Function('return this')().require('vertx');
++            var vertx = globalThis.require('vertx');
+             vertxNext = vertx.runOnLoop || vertx.runOnContext;
+             return useVertxTimer();
+           } catch (e) {
+@@ -1106,7 +1106,7 @@
+             local = self;
+           } else {
+             try {
+-              local = Function('return this')();
++              local = globalThis;
+             } catch (e) {
+               throw new Error('polyfill failed because global object is unavailable in this environment');
+             }
+@@ -1780,7 +1780,7 @@
+       };
+       module.exports = check((typeof globalThis === 'undefined' ? 'undefined' : _typeof(globalThis)) == 'object' && globalThis) || check((typeof window === 'undefined' ? 'undefined' : _typeof(window)) == 'object' && window) || check((typeof self === 'undefined' ? 'undefined' : _typeof(self)) == 'object' && self) || check((typeof global === 'undefined' ? 'undefined' : _typeof(global)) == 'object' && global) || check(_typeof(exports) == 'object' && exports) || function() {
+         return this;
+-      }() || Function('return this')();
++      }() || globalThis;
+     });
+     var require_fails = __commonJS(function(exports, module) {
+       'use strict';
+@@ -2862,67 +2862,11 @@
+     });
+     var require_object_create = __commonJS(function(exports, module) {
+       'use strict';
+-      var anObject = require_an_object();
+-      var definePropertiesModule = require_object_define_properties();
+-      var enumBugKeys = require_enum_bug_keys();
++      // devkit patch: every supported browser has Object.create; core-js's Internet Explorer fallbacks (ActiveXObject, a javascript: iframe and document.write) are removed.
+       var hiddenKeys = require_hidden_keys();
+-      var html = require_html();
+-      var documentCreateElement = require_document_create_element();
+       var sharedKey = require_shared_key();
+-      var GT = '>';
+-      var LT = '<';
+-      var PROTOTYPE = 'prototype';
+-      var SCRIPT = 'script';
+-      var IE_PROTO = sharedKey('IE_PROTO');
+-      var EmptyConstructor = function EmptyConstructor() {};
+-      var scriptTag = function scriptTag(content) {
+-        return LT + SCRIPT + GT + content + LT + '/' + SCRIPT + GT;
+-      };
+-      var NullProtoObjectViaActiveX = function NullProtoObjectViaActiveX(activeXDocument2) {
+-        activeXDocument2.write(scriptTag(''));
+-        activeXDocument2.close();
+-        var temp = activeXDocument2.parentWindow.Object;
+-        activeXDocument2 = null;
+-        return temp;
+-      };
+-      var NullProtoObjectViaIFrame = function NullProtoObjectViaIFrame() {
+-        var iframe = documentCreateElement('iframe');
+-        var JS = 'java' + SCRIPT + ':';
+-        var iframeDocument;
+-        iframe.style.display = 'none';
+-        html.appendChild(iframe);
+-        iframe.src = String(JS);
+-        iframeDocument = iframe.contentWindow.document;
+-        iframeDocument.open();
+-        iframeDocument.write(scriptTag('document.F=Object'));
+-        iframeDocument.close();
+-        return iframeDocument.F;
+-      };
+-      var activeXDocument;
+-      var _NullProtoObject = function NullProtoObject() {
+-        try {
+-          activeXDocument = new ActiveXObject('htmlfile');
+-        } catch (error) {}
+-        _NullProtoObject = typeof document != 'undefined' ? document.domain && activeXDocument ? NullProtoObjectViaActiveX(activeXDocument) : NullProtoObjectViaIFrame() : NullProtoObjectViaActiveX(activeXDocument);
+-        var length = enumBugKeys.length;
+-        while (length--) {
+-          delete _NullProtoObject[PROTOTYPE][enumBugKeys[length]];
+-        }
+-        return _NullProtoObject();
+-      };
+-      hiddenKeys[IE_PROTO] = true;
+-      module.exports = Object.create || function create(O, Properties) {
+-        var result;
+-        if (O !== null) {
+-          EmptyConstructor[PROTOTYPE] = anObject(O);
+-          result = new EmptyConstructor();
+-          EmptyConstructor[PROTOTYPE] = null;
+-          result[IE_PROTO] = O;
+-        } else {
+-          result = _NullProtoObject();
+-        }
+-        return Properties === void 0 ? result : definePropertiesModule.f(result, Properties);
+-      };
++      hiddenKeys[sharedKey('IE_PROTO')] = true;
++      module.exports = Object.create;
+     });
+     var require_define_built_in = __commonJS(function(exports, module) {
+       'use strict';

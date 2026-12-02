@@ -24,6 +24,8 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm build
+      - name: Scan the build for code the Chrome Web Store rejects
+        run: pnpm scan:build
       - name: Install Chromium for the end-to-end test
         run: pnpm exec playwright install --with-deps chromium
       - run: pnpm e2e
@@ -69,6 +71,9 @@ jobs:
         run: |
           npm pkg set version=${{ steps.version.outputs.version }}
           pnpm zip
+      - name: Scan the v${{ steps.version.outputs.version }} build
+        if: steps.version.outputs.version != ''
+        run: pnpm scan:build
       - name: GitHub release
         if: steps.version.outputs.version != ''
         env:
