@@ -27,7 +27,7 @@
     </header>
     <main id="main" class="policy">
       <h1>Privacy policy</h1>
-      <p>Last updated: November 20, 2026. Applies to the devkit Chrome extension.</p>
+      <p>Last updated: December 2, 2026. Applies to the devkit Chrome extension.</p>
 
       <h2>The short version</h2>
       <p>
@@ -59,7 +59,21 @@
         <li>
           <strong>AI features.</strong> When you run an analysis or send a chat message, devkit sends the page data you chose (text, metadata, headers,
           structured data, errors, selection or screenshot) and your message to the AI provider you configured, with your own key, or to the local
-          server you set (Ollama, LM Studio, Jan). That provider's privacy policy applies to what it receives. Nothing is sent until you ask.
+          server you set (Ollama, LM Studio, Jan). The same goes, only when you click or press Enter, for:
+          <ul>
+            <li>the data page viewer's Ask AI drawer: the document open in the tab, as its inferred structure and a trimmed sample;</li>
+            <li>the DevTools panel's Ask AI: the request or GraphQL operation you picked (method, URL, headers, bodies, timing);</li>
+            <li>Utils: the description and test text of a regex, the sentence of a cron schedule, a JWT's header and payload, the response headers
+              you paste or read from the tab, and for the CSP writer the page's origin, the origins it loaded and its current policy.</li>
+          </ul>
+          Keys, tokens, credentials and cookie values are masked before anything is sent; data documents, JWTs and headers have personal data
+          (e-mails, phone numbers, card numbers, IBANs) masked too, and a JWT's signature is never sent. The drawer is an extension frame: the page
+          it sits in cannot read it, your key or the answers. That provider's privacy policy applies to what it receives. Nothing goes to devkit,
+          which has no server.
+        </li>
+        <li>
+          <strong>Data page viewer, Diff.</strong> When you compare a document with a URL and click Fetch, devkit requests that URL: with the
+          page's cookies on the same site, without cookies on another one.
         </li>
         <li>
           <strong>Model catalog.</strong> To list models and prices, devkit downloads public catalogs from models.dev and openrouter.ai. These requests
@@ -89,7 +103,7 @@
       <h2>What devkit does not do</h2>
       <ul>
         <li>It does not sell or share data, and does not use it for advertising, credit or any purpose other than the feature you are using.</li>
-        <li>It does not track your browsing. Site access is asked for when a tool needs it, and you can revoke it from the options page.</li>
+        <li>It does not track your browsing. Access to all sites is asked at install so data pages (JSON, XML, CSV, YAML) open formatted: on other pages devkit only checks whether the tab holds such a document, and nothing leaves your browser. You can turn the viewer off in the options and limit site access from Chrome's extension page.</li>
         <li>It does not load or run remote code.</li>
       </ul>
 

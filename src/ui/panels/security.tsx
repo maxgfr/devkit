@@ -17,6 +17,7 @@ import { groupBySite, siteOf, surfaceFindings } from "../../lib/security/third-p
 import { cspMarkdown, exposedMarkdown, secretsMarkdown, thirdPartiesMarkdown } from "../../lib/agent/security";
 import { Button, bytes, CopyButton, Dot, Empty, ErrorText, Metric, Notice, Section } from "../components";
 import { useAsync } from "../hooks";
+import { useNav } from "../nav";
 import { AccessGate, useInPage, usePage } from "../page";
 
 const MB = 1024 * 1024;
@@ -702,7 +703,7 @@ function FindingLine({ f, named }: { f: CspFinding; named?: boolean }) {
   );
 }
 
-function PolicyView({ policy, findings }: { policy: CspPolicy; findings: CspFinding[] }) {
+export function PolicyView({ policy, findings }: { policy: CspPolicy; findings: CspFinding[] }) {
   const overall = findings.filter((f) => f.directive === "(policy)");
   const missing = findings.filter((f) => f.directive !== "(policy)" && !policy.directives.some((d) => d.name === f.directive));
   const label = policy.source === "meta" ? "<meta http-equiv>" : policy.reportOnly ? "Header, report-only" : "Header, enforced";
@@ -758,7 +759,8 @@ function PolicyView({ policy, findings }: { policy: CspPolicy; findings: CspFind
   );
 }
 
-export function Csp() {
+/** The page's CSP: the document's headers (fetched again), its meta tags, and a starter policy from what it loaded. */
+export function usePageCsp() {
   const page = usePage();
   const surface = useInPage(collectSurface);
   const headers = useAsync(async () => {
@@ -777,6 +779,13 @@ export function Csp() {
   }, [headers.data, surface.data]);
   const xfo = headers.data?.headers["x-frame-options"];
   const starter = useMemo(() => (surface.data ? starterCsp(surface.data) : null), [surface.data]);
+  return { surface, headers, policies, https, xfo, starter };
+}
+
+export function Csp() {
+  const page = usePage();
+  const nav = useNav();
+  const { surface, headers, policies, https, xfo, starter } = usePageCsp();
   const enforced = policies.some((p) => !p.reportOnly);
   const loaded = Boolean(headers.data || surface.data) && !headers.loading && !surface.loading;
   const markdown = useMemo(
@@ -826,6 +835,11 @@ export function Csp() {
           title="Starter CSP"
           actions={
             <>
+              {nav ? (
+                <Button size="small" onClick={() => nav({ panel: "csp-writer" })}>
+                  Ask AI to write it
+                </Button>
+              ) : null}
               <CopyButton text={`Content-Security-Policy-Report-Only: ${starter.policy}`} label="Copy header" />
               <CopyButton text={starter.policy} label="Copy value" />
             </>

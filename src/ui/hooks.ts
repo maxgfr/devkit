@@ -61,7 +61,8 @@ export function useAccess(tab: Tab | undefined) {
   const request = useCallback(
     async (scope: "site" | "all") => {
       const origins = scope === "all" || !origin ? [ALL_SITES] : [originPattern(origin)];
-      const ok = await browser.permissions.request({ origins });
+      // Shown only when the user limited devkit's site access in Chrome: requesting it back is allowed.
+      const ok = await browser.permissions.request({ origins }).catch(() => false);
       await check();
       return ok;
     },

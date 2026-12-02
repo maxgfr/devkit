@@ -249,7 +249,7 @@ export function Envs() {
       ) : null}
       <Section
         title="Environment groups"
-        hint="Pages of an env marked “danger” get a red ribbon and a badge, so you never test on prod by mistake. Needs access to all sites."
+        hint="Pages of an env marked “danger” get a red ribbon and a badge, so you never test on prod by mistake."
         actions={
           <Button
             size="small"

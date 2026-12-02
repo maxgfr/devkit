@@ -1,7 +1,11 @@
 import { browser } from "wxt/browser";
 import { actionContext, findAction, NO_CACHE_RULE_BASE } from "../lib/actions";
+import { DATA_AI_PAGE, isDataAiRequest, viewerMessage } from "../lib/data-ai";
 import { DATA_VIEWER_FILE, DATA_VIEWER_MESSAGE } from "../lib/data-viewer";
+import { dataViewerAuto } from "../lib/data-viewer-settings";
 import { loadEnvs, matchEnv, showRibbon } from "../lib/envs";
+import { handleFetchText, isFetchTextRequest, verifiedPageOrigin } from "../lib/fetch-text";
+import { JSON_VIEWER_SCRIPT_IDS } from "../lib/json-viewer";
 import { installMockSession } from "../lib/mock-session";
 import { hasPermission } from "../lib/permissions";
 import { PENDING_ROUTE_KEY, type Route } from "../lib/panels";
@@ -59,11 +63,21 @@ async function markEnv(tabId: number, url: string | undefined) {
     .catch(() => undefined);
 }
 
+/**
+ * Earlier versions registered the data page viewer's gate at runtime, from Options. It is a static content
+ * script now: drop the old registration, or data pages would ask for the viewer twice.
+ */
+async function unregisterLegacyDataViewer() {
+  const legacy = await browser.scripting.getRegisteredContentScripts({ ids: JSON_VIEWER_SCRIPT_IDS });
+  if (legacy.length) await browser.scripting.unregisterContentScripts({ ids: legacy.map((s) => s.id) });
+}
+
 export default defineBackground(() => {
   installMockSession();
-  browser.runtime.onInstalled.addListener(() => {
+  browser.runtime.onInstalled.addListener(({ reason }) => {
     createMenus();
     browser.sidePanel.setPanelBehavior({ openPanelOnActionClick: false }).catch(() => undefined);
+    if (reason === "update") unregisterLegacyDataViewer().catch(() => undefined);
   });
   browser.runtime.onStartup.addListener(createMenus);
   registerRecorder();
@@ -109,12 +123,48 @@ export default defineBackground(() => {
     }
   });
 
-  // The data page viewer's always-on gate (json-viewer.content.ts) found a data document: inject the viewer itself.
+  // The data page viewer's gate (json-viewer.content.ts) found a data document: inject the viewer itself,
+  // unless Options › Data page viewer is off.
   browser.runtime.onMessage.addListener((message: { type?: string }, sender) => {
-    if (message?.type !== DATA_VIEWER_MESSAGE || sender.tab?.id === undefined) return;
-    browser.scripting
-      .executeScript({ target: { tabId: sender.tab.id, frameIds: [sender.frameId ?? 0] }, files: [`/${DATA_VIEWER_FILE}` as const] })
+    const tabId = sender.tab?.id;
+    if (message?.type !== DATA_VIEWER_MESSAGE || tabId === undefined) return;
+    dataViewerAuto()
+      .then((on) => {
+        if (!on) return;
+        return browser.scripting.executeScript({
+          target: { tabId, frameIds: [sender.frameId ?? 0] },
+          files: [`/${DATA_VIEWER_FILE}` as const],
+        });
+      })
       .catch(() => undefined);
+  });
+
+  // The data viewer's Diff tool fetches other origins through here, without cookies. Content scripts only:
+  // extension pages fetch on their own.
+  browser.runtime.onMessage.addListener((message: unknown, sender, sendResponse) => {
+    if (!isFetchTextRequest(message) || sender.id !== browser.runtime.id || sender.tab?.id === undefined) return;
+    if (sender.url?.startsWith(browser.runtime.getURL("/"))) return;
+    // The page's origin from the browser's sender: the message's own claim is only cross-checked.
+    const pageOrigin = verifiedPageOrigin(message.pageOrigin, sender);
+    if (message.pageOrigin !== undefined && !pageOrigin) {
+      sendResponse({ ok: false, error: "devkit could not tell which page asked: reload it and try again." });
+      return;
+    }
+    handleFetchText(message.url, pageOrigin).then(sendResponse, (e) => sendResponse({ ok: false, error: String(e) }));
+    return true;
+  });
+
+  // The data viewer's Ask AI drawer (data-ai.html, framed by the viewer in the tab) asks for the document, to run a
+  // query or to close: relayed to the viewer's content script in the same tab, which answers only for its own drawer.
+  browser.runtime.onMessage.addListener((message: unknown, sender, sendResponse) => {
+    if (!isDataAiRequest(message) || sender.id !== browser.runtime.id) return;
+    const tabId = sender.tab?.id;
+    if (tabId === undefined || !sender.url?.startsWith(browser.runtime.getURL(DATA_AI_PAGE))) return;
+    browser.tabs.sendMessage(tabId, viewerMessage(message)).then(
+      (reply) => sendResponse(reply ?? { ok: false, error: "The data viewer did not answer: reload the page and open Ask AI again." }),
+      () => sendResponse({ ok: false, error: "The data viewer is gone: reload the page and open Ask AI again." }),
+    );
+    return true;
   });
 
   // The Dependencies box on GitHub / GitLab pages asks here: the registries allow any origin, and the answers are

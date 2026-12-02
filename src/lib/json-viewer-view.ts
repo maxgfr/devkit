@@ -17,12 +17,15 @@ import {
   xmlErrorPosition,
 } from "./formats/xml";
 import { parseYaml, yamlProblemMessage } from "./formats/yaml";
-import { downloadName, formatSize, invalidMessage, JSON_VIEWER_HOST_ID, MAX_FORMAT_CHARS, rawJsonPre } from "./json-viewer";
+import { childPath, downloadName, formatSize, invalidMessage, JSON_VIEWER_HOST_ID, MAX_FORMAT_CHARS, rawJsonPre } from "./json-viewer";
 import { parseJson } from "./utils/json";
 import { type Body, elementFactory, type ViewCtx, XHTML } from "./viewer/ctx";
-import { createCsvTable } from "./viewer/csv-table";
+import { createCsvTable, createRecordTable } from "./viewer/csv-table";
 import { CSS } from "./viewer/css";
 import { createJsonTree } from "./viewer/json-tree";
+import { parseQuery, type QueryHit, runQuery } from "./viewer/query";
+import { type Records, recordsOf } from "./viewer/records";
+import { createDiffPanel, createTypesPanel, type Panel } from "./viewer/tools";
 import { createXmlTree } from "./viewer/xml-tree";
 
 export type MountStatus = "tree" | "raw" | "invalid" | "unsupported" | "large" | "already" | "not-data";
@@ -34,7 +37,74 @@ export interface MountOptions {
   contentType?: string;
   /** Defaults to `location.href`; names the downloaded file and hints the format by its extension. */
   url?: string;
+  /** What the extension around the viewer offers it. */
+  services?: ViewerServices;
+  /**
+   * Tests only (happy-dom dispatches untrusted events): let scripted clicks and key presses use the
+   * controls that start network or model work (Diff's Fetch, Ask AI). Never set in the extension:
+   * the shadow root is open, so the page could otherwise script them.
+   */
+  allowUntrustedEvents?: boolean;
 }
+
+export interface ViewerServices {
+  /** Fetches a URL's text (the Diff tool's "Fetch"); without it, comparing with a URL is off. */
+  fetchText?(url: string): Promise<string>;
+  /** The AI drawer's page: the Ask AI button shows only when it is set. */
+  aiFrameUrl?: string;
+  /** The AI drawer was opened (Ask AI). */
+  onAskAi?(): void;
+  /** Called once the viewer is mounted, with what other parts of devkit can do with it. */
+  onApi?(api: ViewerApi): void;
+}
+
+export interface ViewerSnapshot {
+  url: string;
+  /** A `DataFormat`: json, yaml, jsonl, xml, csv or tsv. */
+  format: string;
+  contentType: string;
+  /** The document's text, as served. */
+  text: string;
+  /** The parsed value (JSON, YAML, the valid lines of JSON Lines), when there is one. */
+  value?: unknown;
+}
+
+export interface ViewerApi {
+  snapshot(): ViewerSnapshot;
+  /** Runs a query (JSONPath or jq-lite) and shows its results, as if typed in the Query bar. */
+  applyQuery(q: string): { ok: boolean; error?: string; count?: number };
+  /** The open AI drawer's nonce (the `#n=` of its page's URL), or null when the drawer is closed. */
+  aiNonce(): string | null;
+  /** Closes the AI drawer (its page goes away, which stops any answer being streamed). */
+  closeAi(): void;
+}
+
+/** Runs the drawer's query in the viewer: whatever goes wrong comes back as an error, never as a throw. */
+export function applyFromDrawer(
+  api: Pick<ViewerApi, "applyQuery">,
+  query: string,
+): { ok: true; count: number } | { ok: false; error: string } {
+  try {
+    const parsed = parseQuery(query);
+    if (!parsed.ok) return { ok: false, error: `${parsed.error} (at character ${parsed.at + 1})` };
+    const result = api.applyQuery(query);
+    return result.ok ? { ok: true, count: result.count ?? 0 } : { ok: false, error: result.error ?? "The query failed." };
+  } catch (e) {
+    return { ok: false, error: `The query could not run: ${e instanceof Error ? e.message : String(e)}` };
+  }
+}
+
+/** Width of the AI drawer, in CSS pixels: default, and bounds when resized. */
+export const AI_DRAWER_WIDTH = { initial: 400, min: 300, max: 900 };
+
+/** 128 random bits, hex: the AI drawer's page proves with it that this viewer opened it. */
+function drawerNonce(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/** Results shown at most for one query. */
+export const MAX_QUERY_RESULTS = 10_000;
 
 const PAGE_STYLE_ID = `${JSON_VIEWER_HOST_ID}-style`;
 
@@ -98,6 +168,9 @@ interface FormatModel {
   copy: { title: string; done: string; text: () => string };
   download: { name: string; type: string; text: () => string };
   meta?: string;
+  /** The parsed value, for the tools (query, table, types, diff): JSON, YAML and JSON Lines. */
+  value?: unknown;
+  tools?: boolean;
   body(ctx: ViewCtx): Body & { controls?: HTMLElement[] };
 }
 
@@ -125,6 +198,8 @@ function buildModel(format: DataFormat, source: PageSource, url: string): Format
           }),
       copy: parsed.ok ? { title: "Copy the JSON, indented", done: "Copied the JSON, indented.", text: () => pretty(parsed.value) } : raw,
       download: { name: downloadName(url), type: "application/json", text: () => (parsed.ok ? pretty(parsed.value) : text) },
+      value: parsed.value,
+      tools: parsed.ok,
       body: (ctx) => createJsonTree(ctx, parsed.value),
     };
   }
@@ -147,6 +222,8 @@ function buildModel(format: DataFormat, source: PageSource, url: string): Format
       download: parsed.ok
         ? { name: downloadName(url, "json"), type: "application/json", text: () => pretty(parsed.value) }
         : { name: downloadName(url, "yaml"), type: "text/yaml", text: () => text },
+      value: parsed.value,
+      tools: parsed.ok,
       body: (ctx) =>
         createJsonTree(ctx, parsed.value, docs > 1 ? { labels: Array.from({ length: docs }, (_, i) => `document ${i + 1}`) } : undefined),
     };
@@ -183,6 +260,8 @@ function buildModel(format: DataFormat, source: PageSource, url: string): Format
         type: "application/json",
         text: () => (ok ? pretty(values.filter((v) => v !== undefined)) : text),
       },
+      value: values.filter((v) => v !== undefined),
+      tools: ok,
       body: (ctx) =>
         createJsonTree(ctx, values, {
           labels: parsed.items.map((l) => `line ${l.line}`),
@@ -284,7 +363,17 @@ export function mountDataViewer(doc: Document = document, opts: MountOptions = {
   const host = takeOver(doc);
   const root = host.attachShadow({ mode: "open" });
   host.dataset.format = format;
-  createViewer(doc, root, host, { text: source.text, format, url, model, build: () => buildModel(format, source, url) });
+  const api = createViewer(doc, root, host, {
+    text: source.text,
+    format,
+    url,
+    contentType,
+    model,
+    services: opts.services ?? {},
+    allowUntrustedEvents: opts.allowUntrustedEvents === true,
+    build: () => buildModel(format, source, url),
+  });
+  opts.services?.onApi?.(api);
   return host.dataset.state as MountStatus;
 }
 
@@ -321,21 +410,36 @@ interface ViewerInput {
   text: string;
   format: DataFormat;
   url: string;
+  contentType: string;
   /** Null when the document was too large to parse up front. */
   model: FormatModel | null;
+  services: ViewerServices;
+  /** See `MountOptions.allowUntrustedEvents`. */
+  allowUntrustedEvents: boolean;
   build: () => FormatModel;
 }
 
-function createViewer(doc: Document, shadow: ShadowRoot, host: HTMLElement, input: ViewerInput): void {
-  const { text, format } = input;
+type Mode = "parsed" | "raw" | "table";
+type ActiveBody = Body & { controls?: HTMLElement[] };
+
+const QUERY_PLACEHOLDER = "$.items[?@.price > 10].name  or  .items[] | select(.ok)";
+
+function createViewer(doc: Document, shadow: ShadowRoot, host: HTMLElement, input: ViewerInput): ViewerApi {
+  const { text, format, services } = input;
+  /**
+   * The shadow root is open, so the page can script the viewer's controls: those that start network
+   * or model work act only on the user's own clicks and key presses (`isTrusted`).
+   */
+  const trusted = (event: Event) => event.isTrusted || input.allowUntrustedEvents;
   let model = input.model;
   const label = FORMAT_LABELS[format];
   const { el, button } = elementFactory(doc);
-  let mode: "parsed" | "raw" = model?.ok ? "parsed" : "raw";
-  let body: (Body & { controls?: HTMLElement[] }) | null = null;
+  let mode: Mode = model?.ok ? "parsed" : "raw";
+  let body: ActiveBody | null = null;
 
   const style = el("style", undefined, CSS);
   const app = el("div", "app");
+  const top = el("div", "top");
   const bar = el("div", "bar");
   bar.setAttribute("role", "toolbar");
   bar.setAttribute("aria-label", `${label} viewer`);
@@ -344,6 +448,7 @@ function createViewer(doc: Document, shadow: ShadowRoot, host: HTMLElement, inpu
   const seg = el("div", "seg");
   const parsedBtn = button("Parsed");
   const rawBtn = button("Raw", undefined, "The document as the server sent it");
+  const tableBtn = button("Table", undefined, "The items as a table with sortable columns");
   seg.append(parsedBtn, rawBtn);
   const expandBtn = button("Expand all", undefined, "Alt-click a toggle to expand one branch");
   const collapseBtn = button("Collapse all");
@@ -358,17 +463,170 @@ function createViewer(doc: Document, shadow: ShadowRoot, host: HTMLElement, inpu
   const copyBtn = button("Copy");
   const downloadBtn = button("Download");
   const size = el("span", "meta", formatSize(text.length));
-  bar.append(brand, seg, expandBtn, collapseBtn, search, matches, controls, el("span", "grow"), meta, size, wrapBtn, copyBtn, downloadBtn);
+
+  // Tools: query, types and diff for documents parsed to a value; Ask AI when the extension offers it.
+  const tools = el("span", "tools");
+  tools.setAttribute("role", "group");
+  tools.setAttribute("aria-label", "Tools");
+  const queryBtn = button("Query", undefined, "Query the document with JSONPath ($…) or jq (.…)");
+  const typesBtn = button("Types", undefined, "TypeScript, Zod and JSON Schema inferred from the data");
+  const diffBtn = button("Diff", undefined, "Compare with pasted JSON or another URL");
+  for (const b of [queryBtn, typesBtn, diffBtn]) b.setAttribute("aria-pressed", "false");
+  tools.append(queryBtn, typesBtn, diffBtn);
+  const askBtn = services.aiFrameUrl ? button("Ask AI", "ask", "Ask your AI model about this document") : null;
+  if (askBtn) tools.append(askBtn);
+  bar.append(
+    brand,
+    seg,
+    expandBtn,
+    collapseBtn,
+    search,
+    matches,
+    controls,
+    el("span", "grow"),
+    meta,
+    size,
+    wrapBtn,
+    copyBtn,
+    downloadBtn,
+    tools,
+  );
+
+  // The query bar, under the toolbar.
+  const queryBar = el("div", "querybar");
+  queryBar.id = "devkit-query";
+  queryBar.setAttribute("role", "search");
+  queryBar.setAttribute("aria-label", "Query");
+  queryBar.hidden = true;
+  queryBtn.setAttribute("aria-controls", queryBar.id);
+  const queryInput = el("input", "query");
+  queryInput.type = "text";
+  queryInput.spellcheck = false;
+  queryInput.autocomplete = "off";
+  queryInput.placeholder = QUERY_PLACEHOLDER;
+  queryInput.setAttribute("aria-label", "Query (JSONPath or jq)");
+  const runBtn = button("Run", "primary", "Run the query (Enter)");
+  const queryStatus = el("span", "meta");
+  queryStatus.setAttribute("aria-live", "polite");
+  const backBtn = button("Back to document");
+  const copyResultsBtn = button("Copy results", undefined, "Copy the results as a JSON array");
+  backBtn.hidden = copyResultsBtn.hidden = true;
+  const queryError = el("div", "qerror");
+  queryError.setAttribute("role", "alert");
+  queryError.hidden = true;
+  queryBar.append(queryInput, runBtn, queryStatus, el("span", "grow"), copyResultsBtn, backBtn, queryError);
+  top.append(bar, queryBar);
 
   const banner = el("div", "banner");
   banner.setAttribute("role", "status");
   banner.hidden = true;
+  const panelArea = el("div", "panels");
+  panelArea.id = "devkit-tool-panel";
+  panelArea.hidden = true;
+  typesBtn.setAttribute("aria-controls", panelArea.id);
+  diffBtn.setAttribute("aria-controls", panelArea.id);
   const view = el("main", "view");
   const toastEl = el("div", "toast");
   toastEl.setAttribute("role", "status");
   toastEl.setAttribute("aria-live", "polite");
-  app.append(bar, banner, view, toastEl);
+  app.append(top, banner, panelArea, view, toastEl);
   shadow.append(style, app);
+
+  /* The Ask AI drawer: an extension page in an iframe, on the right; the document stays usable beside it. */
+  let ai: { nonce: string; drawer: HTMLElement } | null = null;
+  let aiWidth = AI_DRAWER_WIDTH.initial;
+  const setAiWidth = (w: number) => {
+    const max = Math.max(AI_DRAWER_WIDTH.min, Math.min(AI_DRAWER_WIDTH.max, (doc.defaultView?.innerWidth ?? 1200) - 240));
+    aiWidth = Math.round(Math.max(AI_DRAWER_WIDTH.min, Math.min(max, w)));
+    app.style.setProperty("--ai-w", `${aiWidth}px`);
+    if (ai) ai.drawer.querySelector('[role="separator"]')?.setAttribute("aria-valuenow", String(aiWidth));
+  };
+  const closeAi = () => {
+    if (!ai) return;
+    ai.drawer.remove();
+    ai = null;
+    app.classList.remove("ai-open");
+    askBtn?.setAttribute("aria-pressed", "false");
+    askBtn?.setAttribute("aria-expanded", "false");
+    askBtn?.focus();
+  };
+  const openAi = () => {
+    if (ai || !services.aiFrameUrl) return;
+    const nonce = drawerNonce();
+    const drawer = el("aside", "ai-drawer");
+    drawer.id = "devkit-ai-drawer";
+    drawer.setAttribute("aria-label", "Ask AI");
+    const head = el("div", "ai-head");
+    const closeBtn = button("Close", undefined, "Close the AI drawer (Escape)");
+    closeBtn.setAttribute("aria-label", "Close the AI drawer");
+    closeBtn.addEventListener("click", closeAi);
+    head.append(
+      el("strong", undefined, "Ask AI"),
+      el("span", "meta", "about this document, with your model"),
+      el("span", "grow"),
+      closeBtn,
+    );
+    // Drag the left edge (or use the arrow keys on it) to resize.
+    const handle = el("div", "ai-resize");
+    handle.setAttribute("role", "separator");
+    handle.setAttribute("aria-orientation", "vertical");
+    handle.setAttribute("aria-label", "Resize the AI drawer");
+    handle.setAttribute("aria-valuemin", String(AI_DRAWER_WIDTH.min));
+    handle.setAttribute("aria-valuemax", String(AI_DRAWER_WIDTH.max));
+    handle.setAttribute("aria-valuenow", String(aiWidth));
+    handle.tabIndex = 0;
+    handle.addEventListener("keydown", (event) => {
+      if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+      event.preventDefault();
+      setAiWidth(aiWidth + (event.key === "ArrowLeft" ? 40 : -40));
+    });
+    handle.addEventListener("pointerdown", (event) => {
+      event.preventDefault();
+      handle.setPointerCapture?.(event.pointerId);
+      drawer.classList.add("resizing");
+      const startX = event.clientX;
+      const startW = aiWidth;
+      const move = (e: PointerEvent) => setAiWidth(startW + (startX - e.clientX));
+      const up = () => {
+        drawer.classList.remove("resizing");
+        handle.removeEventListener("pointermove", move);
+        handle.removeEventListener("pointerup", up);
+        handle.removeEventListener("pointercancel", up);
+      };
+      handle.addEventListener("pointermove", move);
+      handle.addEventListener("pointerup", up);
+      handle.addEventListener("pointercancel", up);
+    });
+    const frame = el("iframe", "ai-frame");
+    frame.title = "devkit Ask AI";
+    frame.setAttribute("allow", "clipboard-write");
+    frame.src = `${services.aiFrameUrl}#n=${nonce}`;
+    drawer.append(handle, head, frame);
+    app.append(drawer);
+    ai = { nonce, drawer };
+    setAiWidth(aiWidth);
+    app.classList.add("ai-open");
+    askBtn?.setAttribute("aria-pressed", "true");
+    askBtn?.setAttribute("aria-expanded", "true");
+    frame.addEventListener("load", () => frame.focus(), { once: true });
+    services.onAskAi?.();
+  };
+  if (askBtn) {
+    askBtn.setAttribute("aria-pressed", "false");
+    askBtn.setAttribute("aria-expanded", "false");
+    askBtn.setAttribute("aria-controls", "devkit-ai-drawer");
+    askBtn.addEventListener("click", (event) => {
+      if (ai) closeAi();
+      else if (trusted(event)) openAi();
+    });
+    // Escape closes the drawer, unless a field of the viewer uses it (clearing the filter or the query).
+    doc.addEventListener("keydown", (event) => {
+      if (event.key !== "Escape" || !ai || event.defaultPrevented) return;
+      const target = event.composedPath()[0] as HTMLElement | undefined;
+      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA") && (target as HTMLInputElement).value) return;
+      closeAi();
+    });
+  }
 
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
   const toast = (message: string) => {
@@ -403,36 +661,97 @@ function createViewer(doc: Document, shadow: ShadowRoot, host: HTMLElement, inpu
 
   const ctx: ViewCtx = { doc, app, view, el, button, toast, copy };
 
+  /* What the tools work on: the document's value, or the results of a query. */
+
+  let results: { hits: QueryHit[]; body: Body } | null = null;
+  let records: Records | null = null;
+  let tableBody: ActiveBody | null = null;
+  /** The filter each body last applied, and its count. */
+  const applied = new WeakMap<Body, { query: string; count: number | null }>();
+  const hasTools = () => Boolean(model?.ok && model.tools);
+  const currentValue = (): unknown => (results ? results.hits.map((h) => h.value) : model?.value);
+
+  /** The value changed (a query ran or was cleared, or the document was formatted): records, table and panels follow. */
+  const valueChanged = () => {
+    records = hasTools() ? recordsOf(currentValue()) : null;
+    tableBody = null;
+    if (records) seg.append(tableBtn);
+    else {
+      tableBtn.remove();
+      if (mode === "table") mode = "parsed";
+    }
+    openPanel?.panel.refresh();
+  };
+
+  const activeBody = (): ActiveBody | null => {
+    if (mode === "raw") return null;
+    if (mode === "table") {
+      if (!tableBody && records) {
+        const hits = results?.hits;
+        const n = records.rows.length;
+        const total = (currentValue() as unknown[]).length;
+        tableBody = createRecordTable(ctx, records, {
+          sizeLabel: `${n.toLocaleString("en-US")} row${n === 1 ? "" : "s"} × ${records.columns.length.toLocaleString("en-US")} column${records.columns.length === 1 ? "" : "s"}${n < total ? ` (first ${n.toLocaleString("en-US")} of ${total.toLocaleString("en-US")})` : ""}${hits ? ", query results" : ""}`,
+          rowTitle: (i) => hits?.[i]?.path ?? childPath("$", i),
+        });
+      }
+      return tableBody;
+    }
+    return results?.body ?? body;
+  };
+
   /** Applies the model to the toolbar (again after "Format anyway"). */
   const setup = () => {
     parsedBtn.textContent = model?.parsedLabel ?? "Parsed";
     parsedBtn.title = model?.parsedTitle ?? "Collapsible tree";
-    const filterLabel = model?.filterLabel ?? "Filter keys and values";
-    search.placeholder = filterLabel;
-    search.setAttribute("aria-label", filterLabel);
     expandBtn.hidden = collapseBtn.hidden = model ? !model.tree : false;
     meta.textContent = model?.meta ?? "";
     copyBtn.title = model?.copy.title ?? "Copy the raw text";
     downloadBtn.title = `Save as ${model?.download.name ?? downloadName(input.url, format)}`;
     body = model?.ok ? model.body(ctx) : null;
-    controls.replaceChildren(...(body?.controls ?? []));
+    for (const b of [queryBtn, typesBtn, diffBtn]) b.hidden = !hasTools();
+    tools.hidden = !Array.from(tools.children).some((c) => !(c as HTMLElement).hidden);
+    valueChanged();
   };
+
+  const filterLabel = () => (mode === "table" ? "Filter rows" : (model?.filterLabel ?? "Filter keys and values"));
 
   const renderRaw = () => {
     view.replaceChildren(el("pre", "raw", text));
   };
 
+  const countText = (b: Body, count: number | null) =>
+    count === null ? "" : b.countLabel ? b.countLabel(count) : `${count.toLocaleString("en-US")} match${count === 1 ? "" : "es"}`;
+
+  /** Filters `b` with the search box, which renders it. */
+  const filterBody = (b: Body) => {
+    const count = b.filter(search.value);
+    applied.set(b, { query: search.value, count });
+    matches.textContent = countText(b, count);
+  };
+
   const render = () => {
-    host.dataset.state = mode === "parsed" ? "tree" : !model ? "large" : model.ok ? "raw" : (model.failure ?? "invalid");
+    host.dataset.state = mode !== "raw" ? "tree" : !model ? "large" : model.ok ? "raw" : (model.failure ?? "invalid");
     parsedBtn.setAttribute("aria-pressed", String(mode === "parsed"));
     rawBtn.setAttribute("aria-pressed", String(mode === "raw"));
+    tableBtn.setAttribute("aria-pressed", String(mode === "table"));
     parsedBtn.disabled = !body;
     for (const b of [expandBtn, collapseBtn]) b.disabled = mode !== "parsed";
-    search.disabled = mode !== "parsed";
-    for (const c of Array.from(controls.querySelectorAll("button"))) c.disabled = mode !== "parsed";
-    if (mode === "parsed" && body) {
-      app.style.setProperty("--bar-h", `${bar.offsetHeight || 48}px`);
-      body.render();
+    search.disabled = mode === "raw";
+    const label = filterLabel();
+    search.placeholder = label;
+    search.setAttribute("aria-label", label);
+    const active = activeBody();
+    controls.replaceChildren(...(active?.controls ?? []));
+    for (const c of Array.from(controls.querySelectorAll("button"))) c.disabled = mode === "raw";
+    if (active) {
+      app.style.setProperty("--bar-h", `${top.offsetHeight || 48}px`);
+      const last = applied.get(active);
+      if ((last?.query ?? "") !== search.value) filterBody(active);
+      else {
+        active.render();
+        matches.textContent = countText(active, last?.count ?? null);
+      }
     } else renderRaw();
   };
 
@@ -464,6 +783,109 @@ function createViewer(doc: Document, shadow: ShadowRoot, host: HTMLElement, inpu
     }
   };
 
+  /* Query */
+
+  const showQueryError = (error: string | null, at?: number) => {
+    queryError.replaceChildren();
+    queryError.hidden = !error;
+    queryInput.setAttribute("aria-invalid", String(Boolean(error)));
+    if (!error) return;
+    queryError.append(el("strong", undefined, at === undefined ? error : `${error} (at character ${at + 1})`));
+    if (at !== undefined) {
+      const q = queryInput.value;
+      const where = el("code", "where");
+      where.append(q.slice(0, at), el("mark", undefined, q.slice(at, at + 1) || " "), q.slice(at + 1));
+      queryError.append(where);
+    }
+  };
+
+  const setResults = (hits: QueryHit[] | null) => {
+    const paths = hits?.map((h) => h.path) ?? [];
+    results = hits
+      ? {
+          hits,
+          body: hits.length
+            ? createJsonTree(
+                ctx,
+                hits.map((h) => h.value),
+                { labels: paths, paths },
+              )
+            : { render: () => view.replaceChildren(el("p", "empty", "No result.")), filter: () => null },
+        }
+      : null;
+    backBtn.hidden = copyResultsBtn.hidden = !hits;
+    if (!hits) queryStatus.textContent = "";
+    if (mode === "raw" && hits) mode = "parsed";
+    valueChanged();
+    render();
+  };
+
+  const runQueryText = (q: string): { ok: boolean; error?: string; count?: number } => {
+    if (!hasTools()) return { ok: false, error: "Queries need a JSON, YAML or JSON Lines document that parses." };
+    if (!q.trim()) {
+      showQueryError(null);
+      setResults(null);
+      return { ok: true, count: 0 };
+    }
+    const parsed = parseQuery(q);
+    if (!parsed.ok) {
+      showQueryError(parsed.error, parsed.at);
+      return { ok: false, error: `${parsed.error} (at character ${parsed.at + 1})` };
+    }
+    showQueryError(null);
+    let hits: QueryHit[];
+    try {
+      hits = runQuery(parsed.query, model!.value, MAX_QUERY_RESULTS);
+    } catch (e) {
+      // A query the evaluator could not finish (a document nested past the call stack): said, not thrown.
+      const error = `The query could not run: ${e instanceof RangeError ? "the document is nested too deeply" : e instanceof Error ? e.message : String(e)}`;
+      showQueryError(error);
+      return { ok: false, error };
+    }
+    const n = hits.length;
+    queryStatus.textContent =
+      n >= MAX_QUERY_RESULTS
+        ? `First ${MAX_QUERY_RESULTS.toLocaleString("en-US")} results`
+        : `${n.toLocaleString("en-US")} result${n === 1 ? "" : "s"}`;
+    setResults(hits);
+    return { ok: true, count: n };
+  };
+
+  const setQueryOpen = (open: boolean) => {
+    queryBar.hidden = !open;
+    queryBtn.setAttribute("aria-pressed", String(open));
+    if (open) queryInput.focus();
+    else if (results) {
+      showQueryError(null);
+      setResults(null);
+    }
+    app.style.setProperty("--bar-h", `${top.offsetHeight || 48}px`);
+  };
+
+  /* Types and Diff panels */
+
+  let openPanel: { id: "types" | "diff"; panel: Panel } | null = null;
+  const panelButtons = { types: typesBtn, diff: diffBtn };
+  const togglePanel = (id: "types" | "diff") => {
+    const closing = openPanel?.id === id;
+    openPanel = null;
+    panelArea.replaceChildren();
+    if (!closing) {
+      const panel =
+        id === "types"
+          ? createTypesPanel(ctx, currentValue)
+          : createDiffPanel(ctx, {
+              getValue: () => model?.value,
+              fetchText: services.fetchText ? (url) => services.fetchText!(url) : undefined,
+              trusted,
+            });
+      openPanel = { id, panel };
+      panelArea.append(panel.el);
+    }
+    panelArea.hidden = !openPanel;
+    for (const [key, b] of Object.entries(panelButtons)) b.setAttribute("aria-pressed", String(openPanel?.id === key));
+  };
+
   /* Events */
 
   parsedBtn.addEventListener("click", () => {
@@ -476,8 +898,13 @@ function createViewer(doc: Document, shadow: ShadowRoot, host: HTMLElement, inpu
     mode = "raw";
     render();
   });
-  expandBtn.addEventListener("click", () => body?.expandAll?.());
-  collapseBtn.addEventListener("click", () => body?.collapseAll?.());
+  tableBtn.addEventListener("click", () => {
+    if (mode === "table" || !records) return;
+    mode = "table";
+    render();
+  });
+  expandBtn.addEventListener("click", () => activeBody()?.expandAll?.());
+  collapseBtn.addEventListener("click", () => activeBody()?.collapseAll?.());
   wrapBtn.addEventListener("click", () => {
     const on = !app.classList.contains("wrap");
     app.classList.toggle("wrap", on);
@@ -501,10 +928,9 @@ function createViewer(doc: Document, shadow: ShadowRoot, host: HTMLElement, inpu
   });
   let filterTimer: ReturnType<typeof setTimeout> | undefined;
   const applyFilter = () => {
-    if (!body || mode !== "parsed") return;
-    const count = body.filter(search.value);
-    matches.textContent =
-      count === null ? "" : body.countLabel ? body.countLabel(count) : `${count.toLocaleString("en-US")} match${count === 1 ? "" : "es"}`;
+    const active = activeBody();
+    if (!active) return;
+    filterBody(active);
   };
   search.addEventListener("input", () => {
     clearTimeout(filterTimer);
@@ -519,8 +945,56 @@ function createViewer(doc: Document, shadow: ShadowRoot, host: HTMLElement, inpu
       applyFilter();
     }
   });
+  queryBtn.addEventListener("click", () => setQueryOpen(queryBtn.getAttribute("aria-pressed") !== "true"));
+  runBtn.addEventListener("click", () => runQueryText(queryInput.value));
+  queryInput.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      runQueryText(queryInput.value);
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      if (results) {
+        showQueryError(null);
+        setResults(null);
+      } else setQueryOpen(false);
+    }
+  });
+  backBtn.addEventListener("click", () => {
+    showQueryError(null);
+    setResults(null);
+    queryInput.focus();
+  });
+  copyResultsBtn.addEventListener("click", async () => {
+    if (!results) return;
+    const n = results.hits.length;
+    toast(
+      (await copy(pretty(results.hits.map((h) => h.value))))
+        ? `Copied ${n.toLocaleString("en-US")} result${n === 1 ? "" : "s"} as JSON.`
+        : "Could not copy.",
+    );
+  });
+  typesBtn.addEventListener("click", () => togglePanel("types"));
+  diffBtn.addEventListener("click", () => togglePanel("diff"));
 
   setup();
   showBanner();
   render();
+
+  return {
+    snapshot: () => ({
+      url: input.url,
+      format,
+      contentType: input.contentType,
+      text,
+      ...(model?.ok && model.tools ? { value: model.value } : {}),
+    }),
+    applyQuery(q) {
+      if (!hasTools()) return runQueryText(q);
+      if (queryBtn.getAttribute("aria-pressed") !== "true") setQueryOpen(true);
+      queryInput.value = q;
+      return runQueryText(q);
+    },
+    aiNonce: () => ai?.nonce ?? null,
+    closeAi,
+  };
 }

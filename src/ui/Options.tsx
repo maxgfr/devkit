@@ -2,10 +2,10 @@ import { lazy, Suspense } from "react";
 import { browser } from "wxt/browser";
 import { ENVS_KEY } from "../lib/envs";
 import { loadRules, RULES_KEY, saveRules } from "../lib/dnr";
-import { JSON_VIEWER_FILE, JSON_VIEWER_SCRIPT_ID, JSON_VIEWER_SCRIPT_IDS } from "../lib/json-viewer";
-import { ALL_SITES, ensurePermission } from "../lib/permissions";
+import { DATA_VIEWER_AUTO_KEY } from "../lib/data-viewer-settings";
+import { ALL_SITES } from "../lib/permissions";
 import { Button, download, Notice, Section, ToastProvider, useToast } from "./components";
-import { useAsync } from "./hooks";
+import { useAsync, useStored } from "./hooks";
 import { disableErrorCapture, enableErrorCapture } from "./panels/inspect";
 import { CruxSettings } from "./panels/crux";
 import { ERROR_SCRIPT_IDS } from "../lib/page/errors";
@@ -29,9 +29,13 @@ function Permissions() {
   }, []);
   const has = (p: string) => perms.data?.permissions.includes(p as never);
   const allSites = perms.data?.origins.includes(ALL_SITES);
-  const sites = (perms.data?.origins ?? []).filter((o) => o !== ALL_SITES);
+  // Sites granted one by one only matter while access to all sites is limited in Chrome's settings.
+  const sites = allSites ? [] : (perms.data?.origins ?? []).filter((o) => o !== ALL_SITES);
   return (
-    <Section title="Permissions" hint="devkit asks for each permission the first time a tool needs it. You can grant or revoke them here.">
+    <Section
+      title="Permissions"
+      hint="Access to all sites is asked at install. devkit asks for each other permission the first time a tool needs it; you can grant or revoke those here."
+    >
       <table className="kv prose">
         <tbody>
           <tr>
@@ -39,31 +43,25 @@ function Permissions() {
             <td>
               <div className="row">
                 <span className="grow">
-                  {allSites ? "granted" : "not granted"} — lets the side panel follow you across tabs, check links, rewrite requests,
-                  capture errors.
+                  {allSites ? "granted" : "limited in Chrome's extension settings"} — formats data pages, lets the tools read the page in
+                  the tab, check links, rewrite requests, capture errors.
                 </span>
-                {allSites ? (
-                  <Button
-                    size="small"
-                    onClick={async () => {
-                      await browser.permissions.remove({ origins: [ALL_SITES] });
-                      perms.run();
-                    }}
-                  >
-                    Revoke
-                  </Button>
-                ) : (
+                {allSites ? null : (
                   <Button
                     size="small"
                     variant="primary"
                     onClick={async () => {
-                      await browser.permissions.request({ origins: [ALL_SITES] });
+                      await browser.permissions.request({ origins: [ALL_SITES] }).catch(() => false);
                       perms.run();
                     }}
                   >
                     Grant
                   </Button>
                 )}
+                {/* A permission asked at install cannot be revoked from the extension: Chrome's page for devkit can limit it. */}
+                <Button size="small" onClick={() => browser.tabs.create({ url: `chrome://extensions/?id=${browser.runtime.id}` })}>
+                  Manage site access
+                </Button>
               </div>
             </td>
           </tr>
@@ -109,8 +107,12 @@ function Permissions() {
                   <Button
                     size="small"
                     onClick={async () => {
-                      await browser.permissions.remove({ origins: sites });
-                      toast("Site access revoked.");
+                      try {
+                        await browser.permissions.remove({ origins: sites });
+                        toast("Site access revoked.");
+                      } catch {
+                        toast("Chrome keeps these sites: limit them from Manage site access.", true);
+                      }
                       perms.run();
                     }}
                   >
@@ -158,52 +160,19 @@ function Capture() {
   );
 }
 
-async function enableJsonViewer(): Promise<boolean> {
-  if (!(await ensurePermission({ origins: [ALL_SITES] }))) return false;
-  const existing = await browser.scripting.getRegisteredContentScripts({ ids: JSON_VIEWER_SCRIPT_IDS });
-  if (existing.length) return true;
-  await browser.scripting.registerContentScripts([
-    {
-      id: JSON_VIEWER_SCRIPT_ID,
-      js: [JSON_VIEWER_FILE],
-      matches: ["<all_urls>"],
-      runAt: "document_end",
-      allFrames: false,
-      persistAcrossSessions: true,
-    },
-  ] as never);
-  return true;
-}
-
-async function disableJsonViewer(): Promise<void> {
-  const existing = await browser.scripting.getRegisteredContentScripts({ ids: JSON_VIEWER_SCRIPT_IDS });
-  if (existing.length) await browser.scripting.unregisterContentScripts({ ids: existing.map((s) => s.id) });
-}
-
 function JsonViewer() {
-  const toast = useToast();
-  const state = useAsync(async () => (await browser.scripting.getRegisteredContentScripts({ ids: JSON_VIEWER_SCRIPT_IDS })).length > 0, []);
+  const [on, setOn, ready] = useStored(DATA_VIEWER_AUTO_KEY, true);
   return (
     <Section
       title="Data page viewer"
-      hint="Formats data documents opened in a tab: JSON (API responses, .json files) and YAML as a collapsible tree, XML, RSS and Atom as an element tree with a feed summary, CSV and TSV as a sortable table, JSON Lines as one tree per line; with a filter, copyable paths and a download. Without it, the palette's “Format this data page” formats the current tab on demand, with no site access."
+      hint="Formats data documents opened in a tab: JSON (API responses, .json files) and YAML as a collapsible tree, XML, RSS and Atom as an element tree with a feed summary, CSV and TSV as a sortable table, JSON Lines as one tree per line; with a filter, copyable paths and a download. Turned off, the palette's “Format this data page” still formats the current tab on demand."
     >
       <div className="row">
-        <span className="grow">Format data pages (JSON, XML, CSV, YAML): {state.data ? "On" : "Off"}</span>
-        {state.data ? (
-          <Button
-            onClick={async () => {
-              await disableJsonViewer();
-              state.run();
-            }}
-          >
-            Turn off
-          </Button>
+        <span className="grow">Format data pages (JSON, XML, CSV, YAML): {ready ? (on ? "On" : "Off") : "…"}</span>
+        {!ready ? null : on ? (
+          <Button onClick={() => setOn(false)}>Turn off</Button>
         ) : (
-          <Button
-            variant="primary"
-            onClick={async () => ((await enableJsonViewer()) ? state.run() : toast("Needs access to all sites.", true))}
-          >
+          <Button variant="primary" onClick={() => setOn(true)}>
             Turn on
           </Button>
         )}
@@ -218,7 +187,7 @@ function RepoDepsBox() {
   return (
     <Section
       title="Dependencies on GitHub / GitLab"
-      hint="Adds a Dependencies box below the README of github.com and gitlab.com repositories and folders, like npmhub: npm, PyPI, crates.io, Go, Packagist and RubyGems packages with their descriptions and links. Needs access to those two sites only."
+      hint="Adds a Dependencies box below the README of github.com and gitlab.com repositories and folders, like npmhub: npm, PyPI, crates.io, Go, Packagist and RubyGems packages with their descriptions and links."
     >
       <div className="row">
         <span className="grow">{state.data ? "On" : "Off"}</span>

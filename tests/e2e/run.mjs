@@ -90,7 +90,13 @@ try {
   const sessionRules = () => sw.evaluate(() => chrome.declarativeNetRequest.getSessionRules());
   let t;
 
-  check("panel follows the pinned tab", (await panel.locator(".tabline .host").innerText()).includes("127.0.0.1"));
+  // The panel renders the host once it has read the tab: wait for it rather than reading the first paint.
+  const pinnedHost = await panel
+    .locator(".tabline .host", { hasText: "127.0.0.1" })
+    .waitFor({ timeout: 10_000 })
+    .then(() => true)
+    .catch(() => false);
+  check("panel follows the pinned tab", pinnedHost);
 
   // Inspect
   await open("Inspect", "Overview");
@@ -904,6 +910,65 @@ try {
   check("mocks: turning off restores the real response", user.status === 200 && user.body.name === "Real User", JSON.stringify(user));
   check("mocks: debugger detached once nobody needs it", !(await attachedTo()));
 
+  // DevTools panel › Requests, before any model is set up: the detail tabs, the no-model notice, and the two
+  // buttons that need no model (Copy TS types, Save as mock). The saved mock is removed afterwards.
+  {
+    const dt = await openDevtools();
+    await dt.locator("tr", { hasText: "/api/posts/1" }).first().click();
+    const reqNav = dt.locator('nav[aria-label="Request detail"]');
+    const reqNavText = await reqNav.innerText().catch(() => "");
+    await reqNav.getByRole("button", { name: "Ask AI" }).click();
+    const pane = dt.locator(".devtools-ai");
+    await pane
+      .getByText("No model configured yet", { exact: false })
+      .waitFor({ timeout: 5000 })
+      .catch(() => undefined);
+    check(
+      "devtools requests: Details and Ask AI tabs; Ask AI without a model says so",
+      reqNavText.includes("Details") && reqNavText.includes("Ask AI") && (await pane.innerText()).includes("No model configured yet"),
+      reqNavText.replace(/\s+/g, " "),
+    );
+    await dt.evaluate(() => {
+      navigator.clipboard.writeText = async (s) => {
+        window.__copied = s;
+      };
+    });
+    // Clicking waits for the button, enabled once the JSON response is read.
+    await pane.getByRole("button", { name: "Copy TS types" }).click();
+    const typesToast = await dt
+      .locator(".toast", { hasText: "TypeScript types copied." })
+      .innerText({ timeout: 5000 })
+      .catch(() => "");
+    const copiedTypes = await dt.evaluate(() => window.__copied ?? "");
+    check(
+      "devtools requests: Copy TS types copies types inferred from the JSON response",
+      typesToast.includes("TypeScript types copied.") && copiedTypes.includes("title: string") && copiedTypes.includes("tags: string[]"),
+      copiedTypes.replace(/\s+/g, " ").slice(0, 160),
+    );
+    const mocksBefore = await dt.evaluate(async () => (await chrome.storage.local.get("apiMocks")).apiMocks);
+    await pane.getByRole("button", { name: "Save as mock", exact: true }).click();
+    await dt
+      .locator(".toast", { hasText: "saved" })
+      .waitFor({ timeout: 5000 })
+      .catch(() => undefined);
+    const mocksAfter = (await dt.evaluate(async () => (await chrome.storage.local.get("apiMocks")).apiMocks)) ?? [];
+    const savedMock = mocksAfter[0];
+    check(
+      "devtools requests: Save as mock adds the response first in the Mocks list",
+      mocksAfter.length === (mocksBefore?.length ?? 0) + 1 &&
+        savedMock?.method === "GET" &&
+        /\/api\/posts\/1$/.test(savedMock?.match ?? "") &&
+        savedMock?.status === 200 &&
+        savedMock?.body.includes("sunt aut facere"),
+      JSON.stringify(savedMock ?? null).slice(0, 200),
+    );
+    await dt.evaluate(async (before) => {
+      if (before === undefined) await chrome.storage.local.remove("apiMocks");
+      else await chrome.storage.local.set({ apiMocks: before });
+    }, mocksBefore);
+    await dt.close();
+  }
+
   // AI with a fake OpenAI-compatible endpoint
   await open("AI", "AI settings");
   await panel.waitForTimeout(500);
@@ -1057,6 +1122,24 @@ try {
     .fill("eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJkZXZraXQtdGVzdCIsImlhdCI6MTUxNjIzOTAyMn0.c2lnbmF0dXJl");
   await panel.waitForTimeout(200);
   check("utils: JWT payload decoded", (await text()).includes("devkit-test"));
+  t = await text();
+  check("utils: JWT checks the algorithm and the missing expiry", t.includes("HS256: a shared secret") && t.includes("No exp claim"));
+  // Explain this token (the fake model saved in the AI block): the prompt the server recorded has no signature.
+  await panel.getByRole("button", { name: "Explain this token" }).click();
+  await panel
+    .locator(".msg.assistant", { hasText: "FAKE-MODEL JWT answer" })
+    .waitFor({ timeout: 15_000 })
+    .catch(() => undefined);
+  const jwtSent = await (await fetch(`${base}/ai-last-context`)).text();
+  t = await text();
+  check(
+    "utils: Explain this token streams; the model gets the payload, never the signature",
+    t.includes("FAKE-MODEL JWT answer. Subject seen: devkit-test") &&
+      jwtSent.includes("Explain this JSON Web Token") &&
+      !jwtSent.includes("c2lnbmF0dXJl") &&
+      !jwtSent.includes("eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9."),
+    t.match(/FAKE-MODEL JWT[^\n]*/)?.[0],
+  );
 
   await open("Utils", "Encode");
   await panel.getByPlaceholder("Text to encode or decode").fill("hello devkit");
@@ -1079,13 +1162,124 @@ try {
   await panel.locator("main textarea").first().fill("10-20 and 30-40");
   await panel.waitForTimeout(200);
   check("utils: regex matches", /2 match/.test(await text()), (await text()).match(/\d+ match\w*/)?.[0]);
+  // A regex from a description: the fake model answers a ```regex block, compiled and run on the test text.
+  const askUtils = () => panel.locator("main").getByRole("button", { name: "Ask AI", exact: true }).click();
+  await panel.getByLabel("Describe what to match").fill("two numbers joined by a dash");
+  await askUtils();
+  const useRegex = panel.getByRole("button", { name: "Use in tester" });
+  await useRegex.waitFor({ timeout: 15_000 }).catch(() => undefined);
+  const regexCard = await panel
+    .locator(".card", { has: useRegex })
+    .innerText()
+    .catch(() => "");
+  await useRegex.click().catch(() => undefined);
+  await panel.waitForTimeout(200);
+  check(
+    "utils: regex from a description, checked on the test text, then Use in tester fills the pattern",
+    regexCard.includes("/(?<from>\\d+)-(?<to>\\d+)/g") &&
+      regexCard.includes("2 matches in the test text") &&
+      (await panel.getByLabel("Pattern").inputValue()) === "(?<from>\\d+)-(?<to>\\d+)" &&
+      (await panel.getByLabel("Flags").inputValue()) === "g",
+    regexCard.replace(/\s+/g, " "),
+  );
 
   await open("Utils", "Cron");
   await field().fill("*/15 * * * 1-5");
   await panel.waitForTimeout(200);
   t = await text();
   check("utils: cron explained with next runs", t.includes("Next runs") && /15 minutes/.test(t));
+  // Cron from a sentence: the fake model answers a ```cron block, explained by devkit before Use.
+  await panel.getByLabel("Describe the schedule").fill("every weekday at 9:30");
+  await askUtils();
+  const useCron = panel.getByRole("button", { name: "Use", exact: true });
+  await useCron.waitFor({ timeout: 15_000 }).catch(() => undefined);
+  const cronCard = await panel
+    .locator(".card", { has: useCron })
+    .innerText()
+    .catch(() => "");
+  await useCron.click().catch(() => undefined);
+  await panel.waitForTimeout(200);
+  check(
+    "utils: cron from a sentence, explained with its next runs, then Use sets the expression",
+    cronCard.includes("30 9 * * 1-5") &&
+      cronCard.includes("Next runs") &&
+      (await panel.getByLabel("Cron expression").inputValue()) === "30 9 * * 1-5",
+    cronCard.replace(/\s+/g, " ").slice(0, 200),
+  );
   await shot("utils");
+
+  // Explain headers: pasted headers are masked before anything is sent, and the masked list is shown.
+  await open("Utils", "Explain headers");
+  // The panel starts from the tab's response: let that land before pasting.
+  await panel
+    .getByText(/^From http/)
+    .waitFor({ timeout: 5000 })
+    .catch(() => undefined);
+  await panel
+    .getByLabel("Response headers")
+    .fill(
+      "content-type: text/html\nset-cookie: session=s3cr3t-cookie-value; Path=/; HttpOnly\nauthorization: Bearer e2e-bearer-token-value\nx-api-key: e2e-api-key-value",
+    );
+  await panel.locator("summary", { hasText: "What is sent" }).click();
+  const sentHeaders = await panel
+    .locator("details", { hasText: "What is sent" })
+    .innerText()
+    .catch(() => "");
+  check(
+    "utils: Explain headers shows what is sent, with cookie values and credentials masked",
+    sentHeaders.includes("4 headers, masked") &&
+      sentHeaders.includes("set-cookie: session=•••; Path=/; HttpOnly") &&
+      sentHeaders.includes("authorization: Bearer •••") &&
+      sentHeaders.includes("x-api-key: •••") &&
+      !/s3cr3t|e2e-bearer|e2e-api-key/.test(sentHeaders),
+    sentHeaders.replace(/\s+/g, " ").slice(0, 200),
+  );
+  await panel.locator("main").getByRole("button", { name: "Explain headers", exact: true }).click();
+  await panel
+    .locator(".msg.assistant", { hasText: "FAKE-MODEL answer" })
+    .waitFor({ timeout: 15_000 })
+    .catch(() => undefined);
+  const headersSent = await (await fetch(`${base}/ai-last-context`)).text();
+  check(
+    "utils: Explain headers streams; the model gets the masked headers only",
+    (await text()).includes("FAKE-MODEL answer") &&
+      headersSent.includes("Explain these HTTP response headers") &&
+      headersSent.includes("set-cookie: session=•••") &&
+      !/s3cr3t|e2e-bearer|e2e-api-key/.test(headersSent),
+  );
+
+  // CSP writer: devkit's starter policy, then the model's policy parsed and checked by devkit.
+  await open("Utils", "CSP writer");
+  await panel
+    .getByText("Starter policy", { exact: true })
+    .waitFor({ timeout: 8000 })
+    .catch(() => undefined);
+  t = await text();
+  check(
+    "utils: CSP writer shows devkit's starter policy",
+    t.includes("Starter policy") && /script-src 'self' http:\/\/localhost:\d+/.test(t),
+  );
+  await panel.getByRole("button", { name: "Write the policy" }).click();
+  await panel
+    .getByText("Proposed policy, checked by devkit")
+    .waitFor({ timeout: 15_000 })
+    .catch(() => undefined);
+  t = await text();
+  check(
+    "utils: CSP writer parses and checks the policy the model wrote",
+    t.includes("Proposed policy, checked by devkit") && t.includes("'strict-dynamic'"),
+    t.match(/Proposed policy[^\n]*/)?.[0],
+  );
+
+  // Security › CSP links to the writer.
+  await open("Security", "CSP");
+  await panel.getByRole("button", { name: "Ask AI to write it" }).click();
+  await panel
+    .getByRole("button", { name: "Write the policy" })
+    .waitFor({ timeout: 5000 })
+    .catch(() => undefined);
+  t = await text();
+  check("CSP: Ask AI to write it opens the CSP writer", t.includes("CSP writer") && t.includes("Write the policy"));
 
   // On-page SEO: counters, Open Graph checklist and previews, hreflang, indexability, reports.
   await site.goto(`${base}/seo`);
@@ -2292,6 +2486,16 @@ try {
   const webmcpFirst = await popup.getByRole("option").first().innerText();
   await popup.getByLabel("Search commands").fill("llms.txt");
   const llmsFirst = await popup.getByRole("option").first().innerText();
+  await popup.getByLabel("Search commands").fill("write csp");
+  const cspItems = await popup.getByRole("option").allInnerTexts();
+  check(
+    "palette finds the CSP writer",
+    cspItems.some((r) => r.startsWith("CSP writer")),
+    cspItems
+      .slice(0, 3)
+      .map((r) => r.split("\n")[0])
+      .join(" | "),
+  );
   check(
     "palette finds the agent tools and agent readiness panels",
     /Agent tools/.test(webmcpFirst) && /Agent readiness/.test(llmsFirst),
@@ -2389,7 +2593,7 @@ try {
     await site.goto(`${base}/`);
   }
 
-  // JSON page viewer, on demand: the palette action formats the pinned tab.
+  // Data page viewer: on by default. The static gate content script formats data pages with no setup.
   const jsonTab = await context.newPage();
   const tabOf = (u) => sw.evaluate(async (url) => (await chrome.tabs.query({ url }))[0]?.id, u);
   const viewer = (p) => p.locator("#devkit-json-viewer");
@@ -2408,11 +2612,79 @@ try {
     await pal.close().catch(() => undefined);
     return { items, toast: toastText };
   };
-  await jsonTab.goto(`${base}/api/posts/1`);
+  const openPost = async () => {
+    await jsonTab.goto(`${base}/api/posts/1`);
+    await viewer(jsonTab)
+      .locator(".node[data-path='$.author']")
+      .waitFor({ timeout: 4000 })
+      .catch(() => undefined);
+  };
+  const isFormatted = async () =>
+    (await viewer(jsonTab).locator(".node[data-path='$.author.name'] .s").count()) === 1 &&
+    (await jsonTab.locator("pre").first().isHidden());
+  await openPost();
+  check("json viewer: JSON pages open formatted with no setup", await isFormatted());
+  const registered = await sw.evaluate(async () => (await chrome.scripting.getRegisteredContentScripts()).map((s) => s.id));
   check(
-    "json viewer: off by default, the page stays as Chrome shows it",
+    "json viewer: the gate is a static content script, not registered at runtime",
+    !registered.includes("devkit-json-viewer"),
+    registered.join(", "),
+  );
+  await jsonTab.goto(`${base}/api/broken`);
+  const brokenBanner = await viewer(jsonTab)
+    .locator(".banner.error")
+    .innerText({ timeout: 4000 })
+    .catch(() => "");
+  check(
+    "json viewer: invalid JSON shows the raw text and where it breaks",
+    brokenBanner.startsWith("Invalid JSON at line 3, column 8") && (await viewer(jsonTab).locator(".raw").innerText()).includes('"b": }'),
+    brokenBanner,
+  );
+  await jsonTab.goto(`${base}/`);
+  await jsonTab.waitForTimeout(500);
+  check("json viewer: HTML pages are left alone", (await viewer(jsonTab).count()) === 0);
+
+  // ---- Data page viewer: XML, RSS, CSV, YAML and JSON Lines (issue #27), with Options › Data page viewer on ----
+  await checkDataFormats(jsonTab, viewer, runFormat, tabOf);
+  // ---- end of the data page viewer block ----
+
+  // ---- Data page viewer: Ask AI drawer, under a strict CSP, and Diff with another origin ----
+  await checkDataAi(jsonTab, viewer);
+  // ---- end of the Ask AI drawer block ----
+
+  // Options
+  const options = await context.newPage();
+  options.on("pageerror", (e) => extErrors.push(`options pageerror: ${e.message}`));
+  await options.goto(`chrome-extension://${id}/options.html`);
+  await options.waitForTimeout(800);
+  const ot = await options.locator("body").innerText();
+  check(
+    "options page renders settings and permissions",
+    ot.includes("AI settings") && ot.includes("Permissions") && ot.includes("Error capture"),
+  );
+
+  // Options › Data page viewer: a stored flag the background reads before injecting the viewer.
+  const jsonSection = options.locator("section", { hasText: "Format data pages" }).last();
+  check(
+    "json viewer: Options shows Format data pages on by default",
+    (await jsonSection.innerText()).includes("Format data pages (JSON, XML, CSV, YAML): On"),
+  );
+  await jsonSection.getByRole("button", { name: "Turn off" }).click();
+  await options.waitForTimeout(400);
+  const storedOff = await sw.evaluate(async () => (await chrome.storage.local.get("dataViewerAuto")).dataViewerAuto);
+  check(
+    "json viewer: Options turns it off",
+    storedOff === false && (await jsonSection.innerText()).includes("Format data pages (JSON, XML, CSV, YAML): Off"),
+    String(storedOff),
+  );
+  await jsonTab.goto(`${base}/api/posts/1`);
+  await jsonTab.waitForTimeout(1000);
+  check(
+    "json viewer: turned off, the page stays as Chrome shows it",
     (await viewer(jsonTab).count()) === 0 && (await jsonTab.locator("pre").count()) === 1,
   );
+
+  // On demand: the palette action formats the pinned tab, with the automatic viewer off.
   let fmt = await runFormat(await tabOf(`${base}/api/posts/1`));
   check(
     "palette finds Format this data page",
@@ -2461,57 +2733,11 @@ try {
     fmt.toast,
   );
 
-  // Options
-  const options = await context.newPage();
-  options.on("pageerror", (e) => extErrors.push(`options pageerror: ${e.message}`));
-  await options.goto(`chrome-extension://${id}/options.html`);
-  await options.waitForTimeout(800);
-  const ot = await options.locator("body").innerText();
-  check(
-    "options page renders settings and permissions",
-    ot.includes("AI settings") && ot.includes("Permissions") && ot.includes("Error capture"),
-  );
-
-  // JSON page viewer, automatic: the Options toggle registers the content script.
-  const jsonSection = options.locator("section", { hasText: "Format data pages" }).last();
+  // Back on: data pages open formatted again.
   await jsonSection.getByRole("button", { name: "Turn on" }).click();
   await options.waitForTimeout(400);
-  const registered = await sw.evaluate(async () => (await chrome.scripting.getRegisteredContentScripts()).map((s) => s.id));
-  check(
-    "json viewer: Options turns on Format data pages",
-    registered.includes("devkit-json-viewer") && (await jsonSection.innerText()).includes("Format data pages (JSON, XML, CSV, YAML): On"),
-    registered.join(", "),
-  );
-  await jsonTab.goto(`${base}/api/posts/1`);
-  await viewer(jsonTab)
-    .locator(".node[data-path='$.author']")
-    .waitFor({ timeout: 4000 })
-    .catch(() => undefined);
-  check(
-    "json viewer: JSON pages open formatted",
-    (await viewer(jsonTab).locator(".node[data-path='$.author.name'] .s").count()) === 1 &&
-      (await jsonTab.locator("pre").first().isHidden()),
-  );
-  await jsonTab.goto(`${base}/api/broken`);
-  const brokenBanner = await viewer(jsonTab)
-    .locator(".banner.error")
-    .innerText({ timeout: 4000 })
-    .catch(() => "");
-  check(
-    "json viewer: invalid JSON shows the raw text and where it breaks",
-    brokenBanner.startsWith("Invalid JSON at line 3, column 8") && (await viewer(jsonTab).locator(".raw").innerText()).includes('"b": }'),
-    brokenBanner,
-  );
-  await jsonTab.goto(`${base}/`);
-  check("json viewer: HTML pages are left alone", (await viewer(jsonTab).count()) === 0);
-
-  // ---- Data page viewer: XML, RSS, CSV, YAML and JSON Lines (issue #27), with Options › Data page viewer on ----
-  await checkDataFormats(jsonTab, viewer, runFormat, tabOf);
-  // ---- end of the data page viewer block ----
-  await jsonSection.getByRole("button", { name: "Turn off" }).click();
-  await options.waitForTimeout(400);
-  const afterOff = await sw.evaluate(async () => (await chrome.scripting.getRegisteredContentScripts()).map((s) => s.id));
-  check("json viewer: Options turns it off", !afterOff.includes("devkit-json-viewer"), afterOff.join(", "));
+  await openPost();
+  check("json viewer: Options turns it back on", await isFormatted());
   await jsonTab.close();
 
   // Consent check (#25): what the fixture sets before any interaction, then after Accept, the report, the current state.
@@ -2784,11 +3010,157 @@ try {
   }
   // --- end CrUX field data ---
 
-  // ---- DevTools panel › GraphQL (issue #28) ----
-  // Playwright cannot open Chrome DevTools, so devtools-panel.html runs as a page with a stub of
-  // chrome.devtools.network: the HAR entries are fixed, their response bodies come from the
-  // fixture server's /graphql endpoint through getContent(), like the real API hands them out.
+  // ---- DevTools panel › Requests (Ask AI with the fake model) and GraphQL (issue #28) ----
+  // See openDevtools(): devtools-panel.html with a stub of chrome.devtools.network.
   {
+    const dt = await openDevtools();
+    // Requests › Ask AI with the fake model saved in the AI block: the request actions, one answer streamed.
+    await dt.locator("tr", { hasText: "/api/posts/1" }).first().click();
+    await dt.locator('nav[aria-label="Request detail"]').getByRole("button", { name: "Ask AI" }).click();
+    const reqAi = dt.locator(".devtools-ai");
+    await reqAi
+      .locator(".action")
+      .first()
+      .waitFor({ timeout: 8000 })
+      .catch(() => undefined);
+    const reqActions = (await reqAi.locator(".action strong").allInnerTexts()).map((s) => s.trim());
+    check(
+      "devtools requests: Ask AI with a model offers Explain, Typed client, Mock and Playwright assertion",
+      reqActions.join("|") === "Explain|Typed client|Mock|Playwright assertion" &&
+        !(await reqAi.innerText()).includes("No model configured"),
+      reqActions.join(" | "),
+    );
+    // Clicking waits for the button, enabled once the model and the response body are loaded.
+    await reqAi.locator(".action", { hasText: "Typed client" }).click();
+    await reqAi
+      .locator(".msg.assistant", { hasText: "FAKE-MODEL answer" })
+      .waitFor({ timeout: 15_000 })
+      .catch(() => undefined);
+    const reqAnswer = await reqAi
+      .locator(".msg.assistant")
+      .last()
+      .innerText()
+      .catch(() => "");
+    const reqSent = await (await fetch(`${base}/ai-last-context`)).text();
+    check(
+      "devtools requests: an action streams the answer, the model gets the request and its response",
+      reqAnswer.includes("FAKE-MODEL answer") &&
+        reqSent.includes("/api/posts/1") &&
+        reqSent.includes("sunt aut facere") &&
+        reqSent.includes("Write a typed TypeScript client for this request"),
+      reqAnswer.replace(/\s+/g, " ").slice(0, 160),
+    );
+    await dt.evaluate(() =>
+      window.__pushHar("POST", "/graphql", JSON.stringify({ query: "mutation SaveDraft($t: String) { saveDraft(title: $t) { id } }" })),
+    );
+    await dt.waitForTimeout(300);
+    const gqlTab = dt.getByRole("button", { name: /^GraphQL/ });
+    check(
+      "devtools graphql: the view counts the operations, live ones included",
+      (await gqlTab.innerText()).replace(/\s+/g, "") === "GraphQL5",
+    );
+    await gqlTab.click();
+    await dt.waitForTimeout(800);
+    const listText = await dt.locator(".gql-list").innerText();
+    check(
+      "devtools graphql: one row per operation with type, batch position and errors",
+      ["GetUser", "ListPosts", "(anonymous)", "Feed", "SaveDraft"].every((n) => listText.includes(n)) &&
+        !listText.includes("/api/posts/1") &&
+        listText.includes("batch 2/2") &&
+        (await dt.locator(".gql-list .pill.t-bad", { hasText: "1 error" }).count()) === 2 &&
+        (await dt.locator(".gql-list .pill.gql-persisted").count()) === 1 &&
+        (await dt.locator(".gql-list .pill.gql-mutation").count()) === 2,
+      listText.replace(/\s+/g, " ").slice(0, 300),
+    );
+    await dt.getByLabel("Operation type").selectOption("mutation");
+    const mutations = await dt.locator(".gql-list tr").count();
+    await dt.getByLabel("Operation type").selectOption("all");
+    await dt.getByLabel("Filter operation name").fill("user");
+    const named = await dt.locator(".gql-list tr").allInnerTexts();
+    check(
+      "devtools graphql: filters by type and by name",
+      mutations === 2 && named.length === 1 && named[0].includes("GetUser"),
+      `${mutations}`,
+    );
+    await dt.getByLabel("Filter operation name").fill("");
+    await dt.locator(".gql-list tr", { hasText: "GetUser" }).click();
+    await dt.waitForTimeout(500);
+    let detail = await dt.locator(".gql-detail").innerText();
+    check(
+      "devtools graphql: an operation shows its query pretty-printed, variables and response data",
+      detail.includes("query GetUser($id: ID!) {\n  user(id: $id) {\n    id\n    name") &&
+        /id:\s*"7"/.test(detail) &&
+        detail.includes('"Ada"') &&
+        detail.includes("Request headers"),
+      detail.slice(0, 300),
+    );
+    await dt.evaluate(() => {
+      navigator.clipboard.writeText = async (s) => {
+        window.__copied = s;
+      };
+    });
+    await dt.getByRole("button", { name: "Copy as cURL" }).click();
+    await dt.waitForTimeout(200);
+    const curl = await dt.evaluate(() => window.__copied ?? "");
+    await dt.getByRole("button", { name: "Copy query" }).click();
+    await dt.waitForTimeout(200);
+    const copiedQuery = await dt.evaluate(() => window.__copied ?? "");
+    check(
+      "devtools graphql: copy as cURL replays the request, copy query gives the pretty document",
+      curl.startsWith(`curl '${base}/graphql'`) && curl.includes("--data-raw") && copiedQuery.startsWith("query GetUser($id: ID!) {\n"),
+      curl.slice(0, 120),
+    );
+    // Ask AI on a GraphQL operation sent by POST: a mock would answer every operation of the endpoint, so none is saved.
+    const opNav = dt.locator('nav[aria-label="Operation detail"]');
+    const opNavText = await opNav.innerText().catch(() => "");
+    await opNav.getByRole("button", { name: "Ask AI" }).click();
+    const opSave = dt.locator(".gql-detail .devtools-ai").getByRole("button", { name: "Save as mock", exact: true });
+    await opSave.waitFor({ timeout: 5000 }).catch(() => undefined);
+    const opSaveTitle = (await opSave.getAttribute("title").catch(() => null)) ?? "";
+    check(
+      "devtools graphql: Operation and Ask AI tabs; Save as mock is off for a POST operation, with the reason",
+      opNavText.includes("Operation") &&
+        opNavText.includes("Ask AI") &&
+        (await opSave.isDisabled().catch(() => false)) &&
+        opSaveTitle.includes("every operation sent to this endpoint"),
+      opSaveTitle,
+    );
+    await opNav.getByRole("button", { name: "Operation" }).click();
+    await dt.locator(".gql-list tr", { hasText: "(anonymous)" }).click();
+    await dt.waitForTimeout(500);
+    const errorsText = await dt
+      .locator(".gql-errors")
+      .innerText()
+      .catch(() => "");
+    check(
+      "devtools graphql: a batched operation gets its own response, errors highlighted with path and code",
+      errorsText.includes("Not authorized") && errorsText.includes("like") && errorsText.includes("FORBIDDEN"),
+      errorsText,
+    );
+    await dt.locator(".gql-list tr", { hasText: "Feed" }).click();
+    await dt.waitForTimeout(500);
+    detail = await dt.locator(".gql-detail").innerText();
+    check(
+      "devtools graphql: a persisted query shows its hash and the response",
+      detail.includes("Persisted query") && detail.includes("ecf4edb46db40b51") && detail.includes("feed") && detail.includes("extensions"),
+      detail.slice(0, 300),
+    );
+    check(
+      "devtools graphql: WebSocket subscriptions are called out as outside the HAR",
+      (await dt.locator(".gql-hint").innerText()).includes("WebSocket"),
+    );
+    await dt.close();
+  }
+  // ---- end DevTools panel › GraphQL ----
+
+  check("no errors in extension pages", extErrors.length === 0, extErrors.slice(0, 5).join(" | "));
+
+  /**
+   * Playwright cannot open Chrome DevTools, so devtools-panel.html runs as a page with a stub of
+   * chrome.devtools.network: the HAR entries are fixed, their response bodies come from the fixture
+   * server (/api/posts/1, /graphql) through getContent(), like the real API hands them out.
+   */
+  async function openDevtools() {
     const dt = await context.newPage();
     dt.on("pageerror", (e) => extErrors.push(`devtools pageerror: ${e.message}`));
     dt.on(
@@ -2865,97 +3237,124 @@ try {
     await dt.setViewportSize({ width: 1100, height: 800 });
     await dt.goto(`chrome-extension://${id}/devtools-panel.html`);
     await dt.getByRole("button", { name: /^GraphQL/ }).waitFor();
-    await dt.evaluate(() =>
-      window.__pushHar("POST", "/graphql", JSON.stringify({ query: "mutation SaveDraft($t: String) { saveDraft(title: $t) { id } }" })),
-    );
-    await dt.waitForTimeout(300);
-    const gqlTab = dt.getByRole("button", { name: /^GraphQL/ });
+    return dt;
+  }
+
+  /**
+   * The data viewer's Ask AI drawer on a JSON page served with `Content-Security-Policy: default-src 'none'`:
+   * the extension frame loads, gets the document through the background (masked), asks the fake model for a
+   * query and runs it in the viewer. Then Diff against the same document's other version on the other
+   * origin (localhost vs 127.0.0.1), fetched by the background. Uses the fake model saved in the AI block.
+   */
+  async function checkDataAi(page, viewer) {
+    const v = viewer(page);
+    const frameErrors = [];
+    const onConsole = (m) => {
+      if (m.type() === "error" && m.location().url.startsWith(`chrome-extension://${id}/`)) frameErrors.push(m.text());
+    };
+    page.on("console", onConsole);
+    await page.goto(`${base}/api/shop.json`);
+    await v
+      .locator(".node[data-path='$.items[2].name']")
+      .waitFor({ timeout: 5000 })
+      .catch(() => undefined);
     check(
-      "devtools graphql: the view counts the operations, live ones included",
-      (await gqlTab.innerText()).replace(/\s+/g, "") === "GraphQL5",
+      "data viewer: a JSON page under CSP default-src 'none' opens formatted",
+      (await v.locator(".node[data-path='$.items[2].name'] .s").count()) === 1 && (await page.locator("pre").first().isHidden()),
     );
-    await gqlTab.click();
-    await dt.waitForTimeout(800);
-    const listText = await dt.locator(".gql-list").innerText();
-    check(
-      "devtools graphql: one row per operation with type, batch position and errors",
-      ["GetUser", "ListPosts", "(anonymous)", "Feed", "SaveDraft"].every((n) => listText.includes(n)) &&
-        !listText.includes("/api/posts/1") &&
-        listText.includes("batch 2/2") &&
-        (await dt.locator(".gql-list .pill.t-bad", { hasText: "1 error" }).count()) === 2 &&
-        (await dt.locator(".gql-list .pill.gql-persisted").count()) === 1 &&
-        (await dt.locator(".gql-list .pill.gql-mutation").count()) === 2,
-      listText.replace(/\s+/g, " ").slice(0, 300),
-    );
-    await dt.getByLabel("Operation type").selectOption("mutation");
-    const mutations = await dt.locator(".gql-list tr").count();
-    await dt.getByLabel("Operation type").selectOption("all");
-    await dt.getByLabel("Filter operation name").fill("user");
-    const named = await dt.locator(".gql-list tr").allInnerTexts();
-    check(
-      "devtools graphql: filters by type and by name",
-      mutations === 2 && named.length === 1 && named[0].includes("GetUser"),
-      `${mutations}`,
-    );
-    await dt.getByLabel("Filter operation name").fill("");
-    await dt.locator(".gql-list tr", { hasText: "GetUser" }).click();
-    await dt.waitForTimeout(500);
-    let detail = await dt.locator(".gql-detail").innerText();
-    check(
-      "devtools graphql: an operation shows its query pretty-printed, variables and response data",
-      detail.includes("query GetUser($id: ID!) {\n  user(id: $id) {\n    id\n    name") &&
-        /id:\s*"7"/.test(detail) &&
-        detail.includes('"Ada"') &&
-        detail.includes("Request headers"),
-      detail.slice(0, 300),
-    );
-    await dt.evaluate(() => {
-      navigator.clipboard.writeText = async (s) => {
-        window.__copied = s;
-      };
-    });
-    await dt.getByRole("button", { name: "Copy as cURL" }).click();
-    await dt.waitForTimeout(200);
-    const curl = await dt.evaluate(() => window.__copied ?? "");
-    await dt.getByRole("button", { name: "Copy query" }).click();
-    await dt.waitForTimeout(200);
-    const copiedQuery = await dt.evaluate(() => window.__copied ?? "");
-    check(
-      "devtools graphql: copy as cURL replays the request, copy query gives the pretty document",
-      curl.startsWith(`curl '${base}/graphql'`) && curl.includes("--data-raw") && copiedQuery.startsWith("query GetUser($id: ID!) {\n"),
-      curl.slice(0, 120),
-    );
-    await dt.locator(".gql-list tr", { hasText: "(anonymous)" }).click();
-    await dt.waitForTimeout(500);
-    const errorsText = await dt
-      .locator(".gql-errors")
+
+    await v.getByRole("button", { name: "Ask AI" }).click();
+    const frameEl = v.locator("iframe.ai-frame");
+    const drawer = frameEl.contentFrame();
+    await drawer
+      .getByText("fake-model", { exact: false })
+      .first()
+      .waitFor({ timeout: 8000 })
+      .catch(() => undefined);
+    const head = await drawer
+      .locator(".data-ai-head")
       .innerText()
       .catch(() => "");
     check(
-      "devtools graphql: a batched operation gets its own response, errors highlighted with path and code",
-      errorsText.includes("Not authorized") && errorsText.includes("like") && errorsText.includes("FORBIDDEN"),
-      errorsText,
+      "data viewer: Ask AI opens the drawer frame under a strict CSP, with the document and the model",
+      (await frameEl.count()) === 1 && head.includes("JSON") && head.includes("/api/shop.json") && head.includes("fake-model"),
+      head.replace(/\s+/g, " "),
     );
-    await dt.locator(".gql-list tr", { hasText: "Feed" }).click();
-    await dt.waitForTimeout(500);
-    detail = await dt.locator(".gql-detail").innerText();
-    check(
-      "devtools graphql: a persisted query shows its hash and the response",
-      detail.includes("Persisted query") && detail.includes("ecf4edb46db40b51") && detail.includes("feed") && detail.includes("extensions"),
-      detail.slice(0, 300),
-    );
-    check(
-      "devtools graphql: WebSocket subscriptions are called out as outside the HAR",
-      (await dt.locator(".gql-hint").innerText()).includes("WebSocket"),
-    );
-    await dt.close();
-  }
-  // ---- end DevTools panel › GraphQL ----
 
-  check("no errors in extension pages", extErrors.length === 0, extErrors.slice(0, 5).join(" | "));
+    await drawer.getByRole("button", { name: "Question → query" }).click();
+    await drawer.getByLabel("Question").fill("What are the names of the items?");
+    // Clicking waits for the button, enabled once the model and its limits are loaded.
+    await drawer.getByRole("button", { name: "Write the query" }).click();
+    const runBtn = drawer.getByRole("button", { name: "Run in viewer" });
+    await runBtn.waitFor({ timeout: 15_000 }).catch(() => undefined);
+    const reply = await drawer
+      .locator(".msg.assistant")
+      .last()
+      .innerText()
+      .catch(() => "");
+    check(
+      "data viewer: the drawer streams the model's query, the document framed as untrusted and masked",
+      reply.includes("$.items[*].name") &&
+        reply.includes("Data framed as untrusted: true") &&
+        reply.includes("Raw secret sent: false") &&
+        reply.includes("E-mail sent: false") &&
+        (await runBtn.count()) === 1,
+      reply.replace(/\s+/g, " ").slice(0, 300),
+    );
+
+    await runBtn.click().catch(() => undefined);
+    const ran = await drawer
+      .getByRole("status")
+      .filter({ hasText: "shown in the viewer" })
+      .innerText({ timeout: 5000 })
+      .catch(() => "");
+    const results = await v
+      .locator(".querybar .meta")
+      .first()
+      .innerText()
+      .catch(() => "");
+    check(
+      "data viewer: Run in viewer runs the query and shows its results",
+      ran.startsWith("3 results") &&
+        results === "3 results" &&
+        (await v.locator("input.query").inputValue()) === "$.items[*].name" &&
+        (await v.locator(".view .s", { hasText: '"Plate"' }).count()) === 1,
+      `${ran} | ${results}`,
+    );
+    if (shots) await page.screenshot({ path: join(shots, "data-viewer-ask-ai.png") });
+
+    await v.locator(".ai-drawer").getByRole("button", { name: "Close the AI drawer" }).click();
+    check("data viewer: the drawer closes", (await v.locator(".ai-drawer").count()) === 0);
+    check("data viewer: no errors in the drawer frame", frameErrors.length === 0, frameErrors.slice(0, 3).join(" | "));
+    page.off("console", onConsole);
+
+    // Diff by URL: the other version on the other origin goes through the background's devkit:fetch-text.
+    const other = `${base.replace("127.0.0.1", "localhost")}/api/shop-v2.json`;
+    await v
+      .getByRole("button", { name: "Back to document" })
+      .click()
+      .catch(() => undefined);
+    await v.getByRole("button", { name: "Diff", exact: true }).click();
+    await v.getByLabel("URL of a JSON document to compare with").fill(other);
+    await v.locator(".tool-panel").getByRole("button", { name: "Fetch" }).click();
+    await v
+      .locator(".changes li")
+      .first()
+      .waitFor({ timeout: 8000 })
+      .catch(() => undefined);
+    const changes = await v
+      .locator(".diff-out")
+      .innerText()
+      .catch(() => "");
+    check(
+      "data viewer: Diff fetches a cross-origin URL through the background",
+      (await v.locator(".changes li").count()) === 1 && changes.includes("$.items[1].price") && changes.includes("9"),
+      changes.replace(/\s+/g, " ").slice(0, 200),
+    );
+  }
 
   /**
-   * The data page viewer on each format, while the Options toggle is on (the gate script asks the
+   * The data page viewer on each format, on by default (the gate script asks the
    * background to inject the viewer), plus the palette action on XML served as text/plain.
    */
   async function checkDataFormats(page, viewer, runFormat, tabOf) {

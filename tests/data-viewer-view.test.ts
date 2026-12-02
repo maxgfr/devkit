@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { looksLikeDataPage } from "../src/lib/data-viewer";
 import { JSON_VIEWER_HOST_ID } from "../src/lib/json-viewer";
-import { mountDataViewer, readPageSource } from "../src/lib/json-viewer-view";
+import { applyFromDrawer, mountDataViewer, readPageSource, type ViewerApi, type ViewerServices } from "../src/lib/json-viewer-view";
 import { jsonViewerState } from "../src/lib/page/json-viewer";
 
 const host = (doc: Document = document) => doc.getElementById(JSON_VIEWER_HOST_ID)!;
@@ -344,5 +344,241 @@ describe("data viewer: the always-on gate", () => {
     expect(looksLikeDataPage(xml, "https://x.test/n", "application/xml")).toBe(true);
     const svg = new DOMParser().parseFromString('<svg xmlns="http://www.w3.org/2000/svg"/>', "image/svg+xml");
     expect(looksLikeDataPage(svg, "https://x.test/i.svg", "image/svg+xml")).toBe(false);
+  });
+});
+
+describe("data viewer: tools", () => {
+  const DATA = JSON.stringify({
+    items: [
+      { id: 1, name: "mug", price: 12 },
+      { id: 2, name: "pen", price: 3 },
+      { id: 3, name: "cup", price: 20, ok: true },
+    ],
+  });
+  const tool = (label: string) => $$(".tools button").find((b) => b.textContent === label) as HTMLButtonElement | undefined;
+  const inPanel = (sel: string, label: string) => $$(`${sel} button`).find((b) => b.textContent === label) as HTMLButtonElement;
+  // happy-dom's clicks are untrusted: the tests let them through, as the extension never does.
+  const mountWith = (text: string, services: ViewerServices = {}, allowUntrustedEvents = true) => {
+    document.body.innerHTML = "<pre></pre>";
+    document.querySelector("pre")!.textContent = text;
+    return mountDataViewer(document, { contentType: "application/json", url: "https://api.test/items", services, allowUntrustedEvents });
+  };
+  const query = (q: string) => {
+    const input = $("input.query") as HTMLInputElement;
+    input.value = q;
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
+  };
+  const clipboard = () => {
+    const writeText = vi.fn(async (_text: string) => undefined);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    return writeText;
+  };
+
+  it("runs a JSONPath query and shows its results under their paths", async () => {
+    mountWith(DATA);
+    tool("Query")!.click();
+    expect(tool("Query")!.getAttribute("aria-pressed")).toBe("true");
+    expect($(".querybar")!.hidden).toBe(false);
+    query("$.items[?@.price > 10].name");
+    expect($(".querybar .meta")!.textContent).toBe("2 results");
+    expect(node("$[0]")!.querySelector(".key")!.textContent).toBe("$.items[0].name");
+    expect(node("$[1]")!.querySelector(".s")!.textContent).toBe('"cup"');
+    expect(node("$.items")).toBeNull();
+    const writeText = clipboard();
+    (node("$[1]")!.querySelector(".key") as HTMLButtonElement).click();
+    await vi.waitFor(() => expect(writeText).toHaveBeenCalledWith("$.items[2].name"));
+    inPanel(".querybar", "Copy results").click();
+    await vi.waitFor(() => expect(writeText).toHaveBeenCalledWith('[\n  "mug",\n  "cup"\n]'));
+    inPanel(".querybar", "Back to document").click();
+    expect(node("$.items")).not.toBeNull();
+  });
+
+  it("runs jq-lite and shows query errors with their position", () => {
+    mountWith(DATA);
+    tool("Query")!.click();
+    query(".items[] | select(.ok) | .name");
+    expect($(".querybar .meta")!.textContent).toBe("1 result");
+    expect(node("$[0]")!.querySelector(".key")!.textContent).toBe("$.items[2].name");
+    query("$.items[");
+    expect($(".qerror")!.hidden).toBe(false);
+    expect($(".qerror")!.textContent).toMatch(/at character \d+/);
+    expect($("input.query")!.getAttribute("aria-invalid")).toBe("true");
+    // The previous results stay until a query runs.
+    expect(node("$[0]")).not.toBeNull();
+  });
+
+  it("offers a Table view for an array of objects only", () => {
+    mountWith(JSON.stringify(JSON.parse(DATA).items));
+    btn("Table").click();
+    expect(btn("Table").getAttribute("aria-pressed")).toBe("true");
+    expect($$("table.grid thead th").map((th) => th.textContent!.trim())).toEqual(["#", "id", "name", "price", "ok"]);
+    expect($$("table.grid tbody tr")).toHaveLength(3);
+    expect($$(".bar .meta").some((m) => m.textContent === "3 rows × 4 columns")).toBe(true);
+    expect(($("input[type=search]") as HTMLInputElement).getAttribute("aria-label")).toBe("Filter rows");
+    filter("pen");
+    expect($$("table.grid tbody tr")).toHaveLength(1);
+    expect($$(".bar .meta").some((m) => m.textContent === "1 of 3 rows")).toBe(true);
+    btn("Parsed").click();
+    expect(node("$[1].name")).not.toBeNull();
+
+    mountWith('{"a": 1}');
+    expect(btn("Table")).toBeUndefined();
+  });
+
+  it("shows a table of query results", () => {
+    mountWith(DATA);
+    expect(btn("Table")).toBeUndefined();
+    tool("Query")!.click();
+    query("$.items[*]");
+    btn("Table").click();
+    expect($$("table.grid tbody tr")).toHaveLength(3);
+    expect(($("table.grid tbody tr th") as HTMLElement).title).toBe("$.items[0]");
+    inPanel(".querybar", "Back to document").click();
+    expect(btn("Table")).toBeUndefined();
+    expect(node("$.items")).not.toBeNull();
+  });
+
+  it("renders TypeScript, Zod and JSON Schema in the Types panel", () => {
+    mountWith(DATA);
+    tool("Types")!.click();
+    expect(tool("Types")!.getAttribute("aria-pressed")).toBe("true");
+    const code = () => $(".tool-panel pre.code")!.textContent!;
+    expect(code()).toContain("interface Root {");
+    expect(code()).toContain("ok?: boolean;");
+    inPanel(".tool-panel", "Zod").click();
+    expect(code()).toContain('import { z } from "zod";');
+    inPanel(".tool-panel", "JSON Schema").click();
+    expect(JSON.parse(code()).$schema).toBe("https://json-schema.org/draft/2020-12/schema");
+    tool("Types")!.click();
+    expect($(".tool-panel")).toBeNull();
+  });
+
+  it("diffs the document with pasted JSON", () => {
+    mountWith(DATA);
+    tool("Diff")!.click();
+    expect(($("input.url") as HTMLInputElement).disabled).toBe(true);
+    expect(inPanel(".tool-panel", "Fetch").disabled).toBe(true);
+    const other = JSON.parse(DATA);
+    other.items[1].price = 4;
+    other.items.reverse();
+    ($("textarea.paste") as HTMLTextAreaElement).value = JSON.stringify(other);
+    inPanel(".tool-panel", "Compare").click();
+    const items = $$(".changes li");
+    expect(items).toHaveLength(1);
+    expect(items[0]!.querySelector(".kind")!.textContent).toBe("changed");
+    expect(items[0]!.querySelector(".path")!.textContent).toBe("$.items[1].price");
+    expect($(".diff-out .note")!.textContent).toMatch(/heuristic/);
+    inPanel(".tool-panel", "Lines").click();
+    expect($$(".lines .dl.del").length).toBeGreaterThan(0);
+    ($("textarea.paste") as HTMLTextAreaElement).value = "{";
+    inPanel(".tool-panel", "Compare").click();
+    expect($(".diff-out .err")!.textContent).toMatch(/^Invalid JSON/);
+  });
+
+  it("diffs with a fetched URL when the extension can fetch", async () => {
+    const fetchText = vi.fn(async (_url: string) => '{"items": []}');
+    mountWith(DATA, { fetchText });
+    tool("Diff")!.click();
+    ($("input.url") as HTMLInputElement).value = "https://api.test/other";
+    inPanel(".tool-panel", "Fetch").click();
+    await vi.waitFor(() => expect($$(".changes li")).toHaveLength(3));
+    expect(fetchText).toHaveBeenCalledWith("https://api.test/other");
+  });
+
+  it("ignores scripted clicks and key presses on Fetch and Ask AI (the page can reach the open shadow root)", async () => {
+    const fetchText = vi.fn(async (_url: string) => '{"items": []}');
+    const onAskAi = vi.fn();
+    mountWith(DATA, { fetchText, aiFrameUrl: "chrome-extension://id/data-ai.html", onAskAi }, false);
+    tool("Diff")!.click();
+    const url = $("input.url") as HTMLInputElement;
+    url.value = "http://192.168.1.1/admin";
+    inPanel(".tool-panel", "Fetch").click();
+    url.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
+    tool("Ask AI")!.click();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(fetchText).not.toHaveBeenCalled();
+    expect(onAskAi).not.toHaveBeenCalled();
+    expect($(".ai-drawer")).toBeNull();
+    // Local tools still answer scripted clicks.
+    ($("textarea.paste") as HTMLTextAreaElement).value = "{}";
+    inPanel(".tool-panel", "Compare").click();
+    expect($$(".changes li")).toHaveLength(1);
+  });
+
+  it("shows Ask AI only when the AI page is available", () => {
+    mountWith(DATA);
+    expect(tool("Ask AI")).toBeUndefined();
+    const onAskAi = vi.fn();
+    mountWith(DATA, { aiFrameUrl: "chrome-extension://id/ai.html", onAskAi });
+    tool("Ask AI")!.click();
+    expect(onAskAi).toHaveBeenCalledOnce();
+  });
+
+  it("opens the AI page in a drawer with a nonce, and closes it with its button or Escape", () => {
+    // happy-dom does not load iframe pages: it logs a NotSupportedError for each drawer opened here.
+    let api: ViewerApi | undefined;
+    mountWith(DATA, {
+      aiFrameUrl: "chrome-extension://id/data-ai.html",
+      onApi: (a) => {
+        api = a;
+      },
+    });
+    expect(api!.aiNonce()).toBeNull();
+    tool("Ask AI")!.click();
+    const frame = $(".ai-drawer iframe") as HTMLIFrameElement;
+    const nonce = api!.aiNonce();
+    expect(nonce).toMatch(/^[0-9a-f]{32}$/);
+    expect(frame.getAttribute("src")).toBe(`chrome-extension://id/data-ai.html#n=${nonce}`);
+    expect(tool("Ask AI")!.getAttribute("aria-expanded")).toBe("true");
+    expect($(".app")!.classList.contains("ai-open")).toBe(true);
+    inPanel(".ai-drawer", "Close").click();
+    expect($(".ai-drawer")).toBeNull();
+    expect(api!.aiNonce()).toBeNull();
+    tool("Ask AI")!.click();
+    expect(api!.aiNonce()).not.toBe(nonce);
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect($(".ai-drawer")).toBeNull();
+    tool("Ask AI")!.click();
+    api!.closeAi();
+    expect($(".ai-drawer")).toBeNull();
+  });
+
+  it("gives the extension a snapshot and a way to run queries", () => {
+    let api: ViewerApi | undefined;
+    mountWith(DATA, {
+      onApi: (a) => {
+        api = a;
+      },
+    });
+    expect(api!.snapshot()).toMatchObject({ url: "https://api.test/items", format: "json", contentType: "application/json", text: DATA });
+    expect(api!.snapshot().value).toEqual(JSON.parse(DATA));
+    expect(api!.applyQuery("$.items[0].id")).toEqual({ ok: true, count: 1 });
+    expect(node("$[0]")!.querySelector(".n")!.textContent).toBe("1");
+    expect(($("input.query") as HTMLInputElement).value).toBe("$.items[0].id");
+    expect(api!.applyQuery("$[").ok).toBe(false);
+  });
+
+  it("answers the drawer's queries with an error, never a throw", () => {
+    let api: ViewerApi | undefined;
+    mountWith(DATA, {
+      onApi: (a) => {
+        api = a;
+      },
+    });
+    expect(applyFromDrawer(api!, "$.items[*].id")).toEqual({ ok: true, count: 3 });
+    expect(applyFromDrawer(api!, "$.items[")).toMatchObject({ ok: false, error: expect.stringMatching(/at character/) });
+    expect(applyFromDrawer(api!, `$${".a".repeat(20_000)}`)).toMatchObject({ ok: false, error: expect.stringMatching(/too long/) });
+    const failing = {
+      applyQuery: () => {
+        throw new RangeError("Maximum call stack size exceeded");
+      },
+    };
+    expect(applyFromDrawer(failing, ".a")).toEqual({ ok: false, error: "The query could not run: Maximum call stack size exceeded" });
+  });
+
+  it("leaves the query, types and diff tools out of CSV documents", () => {
+    mountText("a,b\n1,2\n", "text/csv");
+    expect(tool("Query")!.hidden).toBe(true);
+    expect($(".tools")!.hidden).toBe(true);
   });
 });

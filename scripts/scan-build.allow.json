@@ -1,0 +1,13 @@
+{
+  "eval": { "max": 0, "why": "No bundled code calls eval." },
+  "new-function": {
+    "max": 8,
+    "why": "axe-audit.js: 3 in doT, which compiles locale templates and runs only through axe.configure({ locale }), which devkit never calls; 1 in es5-ext's define-length fallback for engines where a function's length is not configurable (never in Chrome); 2 in axe's Audit, for checks and messages passed as strings to axe.configure, which devkit never calls. 2 in zod's allowsEval probe (new Function(\"\")), one per copy (zod, and the one bundled in llm-models): MV3's CSP refuses it, so zod uses its interpreter."
+  },
+  "function-string": { "max": 0, "why": "patches/axe-core@4.14.0.patch replaces axe-core's Function('return this')() with globalThis." },
+  "function-alias": {
+    "max": 2,
+    "why": "zod's JIT (Doc.compile, const F = Function), one per copy: used only when the allowsEval probe passes, which MV3's CSP prevents."
+  },
+  "string-timer": { "max": 0, "why": "No bundled code passes a string to setTimeout or setInterval." }
+}

@@ -5,6 +5,7 @@
 import type { Level } from "./headers";
 import { analyzeJsonLd } from "./jsonld";
 import type { DataLayerSnapshot, RawContainer, RawDataLayer, RawLayerEntry } from "./page/datalayer";
+import { setOwn } from "./utils/own";
 
 /* ISO 4217 */
 
@@ -828,7 +829,7 @@ export function maskPii<T>(value: T, key = ""): T {
   if (Array.isArray(value)) return value.map((v) => maskPii(v, key)) as T;
   if (isObj(value)) {
     const out: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(value)) out[k] = maskPii(v, k);
+    for (const [k, v] of Object.entries(value)) setOwn(out, k, maskPii(v, k));
     return out as T;
   }
   return value;

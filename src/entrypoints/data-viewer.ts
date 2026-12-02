@@ -1,4 +1,52 @@
-import { mountDataViewer } from "../lib/json-viewer-view";
+import { browser } from "wxt/browser";
+import { type CloseReply, type ContextReply, capSnapshot, DATA_AI_PAGE, isDataAiViewerMessage } from "../lib/data-ai";
+import { FETCH_TEXT_MESSAGE, type FetchTextRequest, type FetchTextResult, fetchSameOrigin } from "../lib/fetch-text";
+import { applyFromDrawer, mountDataViewer, type ViewerApi } from "../lib/json-viewer-view";
+
+/**
+ * Text of a URL for the viewer's Diff tool: same-origin URLs from the page, with its cookies;
+ * other origins through the background (`devkit:fetch-text`), without cookies.
+ */
+async function fetchText(url: string): Promise<string> {
+  let target: URL;
+  try {
+    target = new URL(url, location.href);
+  } catch {
+    throw new Error("Not a valid URL.");
+  }
+  const result: FetchTextResult | undefined =
+    target.origin === location.origin
+      ? await fetchSameOrigin(target.href)
+      : await browser.runtime.sendMessage({
+          type: FETCH_TEXT_MESSAGE,
+          url: target.href,
+          pageOrigin: location.origin,
+        } satisfies FetchTextRequest);
+  if (!result) throw new Error("devkit could not fetch it: reload the extension and try again.");
+  if (!result.ok) throw new Error(result.error);
+  return result.text;
+}
+
+/**
+ * The Ask AI drawer's requests, relayed by the background: answered only by the viewer whose open
+ * drawer holds the request's nonce, so a page that frames data-ai.html itself gets nothing.
+ */
+function listenToDrawer(api: ViewerApi) {
+  browser.runtime.onMessage.addListener((message: unknown, sender, sendResponse) => {
+    if (sender.id !== browser.runtime.id || !isDataAiViewerMessage(message)) return;
+    const nonce = api.aiNonce();
+    if (!nonce || message.nonce !== nonce) return;
+    if (message.op === "context") {
+      const { url, format, contentType, text, value } = api.snapshot();
+      sendResponse({ ok: true, snapshot: capSnapshot({ url, format, contentType, text, value }) } satisfies ContextReply);
+    } else if (message.op === "apply") {
+      sendResponse(applyFromDrawer(api, message.query ?? ""));
+    } else {
+      api.closeAi();
+      sendResponse({ ok: true } satisfies CloseReply);
+    }
+  });
+}
 
 /**
  * The data page viewer (JSON, XML / RSS / Atom, CSV / TSV, YAML, JSON Lines), injected on demand:
@@ -8,5 +56,9 @@ import { mountDataViewer } from "../lib/json-viewer-view";
  */
 export default defineUnlistedScript(() => {
   const force = Boolean((window as { __devkitJsonViewerForce?: boolean }).__devkitJsonViewerForce);
-  return mountDataViewer(document, { force, url: location.href });
+  return mountDataViewer(document, {
+    force,
+    url: location.href,
+    services: { fetchText, aiFrameUrl: browser.runtime.getURL(DATA_AI_PAGE), onApi: listenToDrawer },
+  });
 });

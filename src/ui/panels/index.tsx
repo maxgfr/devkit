@@ -27,6 +27,8 @@ import { Color, Cron, Diff, Encode, Hash, Ids, Json, Jwt, Qr, Regex, Time, UrlTo
 const Ask = lazy(() => import("./ai").then((m) => ({ default: m.Ask })));
 const Models = lazy(() => import("./ai").then((m) => ({ default: m.Models })));
 const AiSettings = lazy(() => import("./ai").then((m) => ({ default: m.AiSettings })));
+const HeaderExplain = lazy(() => import("./utils-ai").then((m) => ({ default: m.HeaderExplain })));
+const CspWriter = lazy(() => import("./utils-ai").then((m) => ({ default: m.CspWriter })));
 const VulnerableLibraries = lazy(() => import("./libraries").then((m) => ({ default: m.VulnerableLibraries })));
 
 export type PanelProps = { params?: Record<string, string> };
@@ -90,6 +92,8 @@ export const PANEL_COMPONENTS: Record<string, ComponentType<PanelProps>> = {
   diff: Diff,
   color: Color,
   cron: Cron,
+  "header-explain": HeaderExplain,
+  "csp-writer": CspWriter,
   url: UrlTool,
   qr: Qr,
 };

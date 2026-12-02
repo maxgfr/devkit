@@ -311,6 +311,40 @@ export function mockFromResponse(r: { method: string; url: string; status?: numb
   });
 }
 
+/**
+ * The stored mock list with `mock` added first, as the Mocks panel adds them: the first match wins,
+ * so the new mock takes over from older ones on the same URL. `stored` is what storage.local holds.
+ */
+export function addMock(stored: unknown, mock: Mock): Mock[] {
+  return [mock, ...(Array.isArray(stored) ? (stored as Mock[]) : [])];
+}
+
+/** Ids of the mocks added, changed (a new object) or removed between two versions of the list. */
+export function changedMockIds(prev: Mock[], next: Mock[]): string[] {
+  const before = new Map(prev.map((m) => [m.id, m]));
+  const after = new Set(next.map((m) => m.id));
+  const ids = next.filter((m) => before.get(m.id) !== m).map((m) => m.id);
+  for (const id of before.keys()) if (!after.has(id)) ids.push(id);
+  return ids;
+}
+
+/**
+ * The mock list to show or save when two pages edit it (the Mocks panel and the DevTools panel's
+ * "Save as mock"), merged by id: `local` wins for the ids it `touched` (edited, added or removed
+ * there), `stored` for every other id. Mocks only `stored` has were added elsewhere and come
+ * first, as `addMock` puts them; mocks only `local` has and it did not touch were removed elsewhere.
+ * Otherwise `local`'s order is kept.
+ */
+export function mergeMocks(stored: unknown, local: Mock[], touched: Iterable<string>): Mock[] {
+  const theirs = Array.isArray(stored) ? (stored as Mock[]).filter((m) => m && typeof m.id === "string") : [];
+  const mine = new Set(touched);
+  const byId = new Map(theirs.map((m) => [m.id, m]));
+  const localIds = new Set(local.map((m) => m.id));
+  const added = theirs.filter((m) => !localIds.has(m.id) && !mine.has(m.id));
+  const kept = local.flatMap((m) => (mine.has(m.id) ? [m] : byId.has(m.id) ? [byId.get(m.id)!] : []));
+  return [...added, ...kept];
+}
+
 /** Mocks from an exported file: a list, or `{ mocks: [...] }`. Fresh ids; unknown fields dropped. */
 export function importMocks(data: unknown): Mock[] {
   const list = Array.isArray(data) ? data : (data as { mocks?: unknown } | null)?.mocks;

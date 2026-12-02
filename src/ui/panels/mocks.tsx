@@ -3,6 +3,7 @@ import { browser } from "wxt/browser";
 import { type DebuggerUser, debuggerUsers } from "../../lib/debugger";
 import {
   bodyWarning,
+  changedMockIds,
   CONTENT_TYPES,
   compilePattern,
   detachReason,
@@ -25,6 +26,7 @@ import {
   mockLabel,
   mockMatches,
   mockProblem,
+  mergeMocks,
   newMock,
   patternKind,
   prettyJson,
@@ -77,33 +79,65 @@ function useMockTab(tabId: number | undefined) {
   return { state, setState, log, users };
 }
 
-/** The mock list from storage.local; edits show at once and are saved a moment later. */
+/**
+ * The mock list from storage.local; edits show at once and are saved a moment later. Another page
+ * (the DevTools panel's "Save as mock") may write the list meanwhile: saves and external changes
+ * are merged by mock id (`mergeMocks`), the ids edited here winning until they are saved.
+ */
 function useMockList(): [Mock[], (next: Mock[]) => void, boolean] {
   const [mocks, setMocks] = useState<Mock[]>([]);
   const [ready, setReady] = useState(false);
-  const pending = useRef<Mock[] | null>(null);
+  /** The list as shown here, edits included. */
+  const local = useRef<Mock[]>([]);
+  /** Ids edited, added or removed here and not saved yet. */
+  const touched = useRef(new Set<string>());
+  /** The list as storage last held it. */
+  const stored = useRef<unknown>([]);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const flush = useCallback(() => {
+  const show = useCallback((next: Mock[]) => {
+    local.current = next;
+    setMocks(next);
+  }, []);
+  /** Saves the edits: the list is read again just before, so a mock saved elsewhere meanwhile is kept. */
+  const flush = useCallback(async () => {
     if (timer.current) clearTimeout(timer.current);
     timer.current = null;
-    if (pending.current) browser.storage.local.set({ [MOCKS_KEY]: pending.current });
-    pending.current = null;
+    if (!touched.current.size) return;
+    const ids = touched.current;
+    touched.current = new Set();
+    const fresh = (await browser.storage.local.get(MOCKS_KEY))[MOCKS_KEY];
+    await browser.storage.local.set({ [MOCKS_KEY]: mergeMocks(fresh, local.current, ids) });
   }, []);
   useEffect(() => {
     browser.storage.local.get(MOCKS_KEY).then((r) => {
-      setMocks((r[MOCKS_KEY] as Mock[] | undefined) ?? []);
+      stored.current = r[MOCKS_KEY] ?? [];
+      // Edits made before the list arrived (unlikely) stay on top of it.
+      show(mergeMocks(stored.current, local.current, touched.current));
       setReady(true);
     });
-    return flush;
-  }, [flush]);
+    // Mocks saved from another page: shown at once, except for the ids edited here and not saved yet.
+    const onChanged = (changes: Record<string, { newValue?: unknown }>, area: string) => {
+      if (area !== "local" || !(MOCKS_KEY in changes)) return;
+      stored.current = changes[MOCKS_KEY]!.newValue ?? [];
+      show(mergeMocks(stored.current, local.current, touched.current));
+    };
+    browser.storage.onChanged.addListener(onChanged);
+    return () => {
+      browser.storage.onChanged.removeListener(onChanged);
+      if (timer.current) clearTimeout(timer.current);
+      // The page may be closing: no time to read again, merge with the list as last seen.
+      if (touched.current.size) browser.storage.local.set({ [MOCKS_KEY]: mergeMocks(stored.current, local.current, touched.current) });
+      touched.current = new Set();
+    };
+  }, [show]);
   const save = useCallback(
     (next: Mock[]) => {
-      setMocks(next);
-      pending.current = next;
+      for (const id of changedMockIds(local.current, next)) touched.current.add(id);
+      show(next);
       if (timer.current) clearTimeout(timer.current);
       timer.current = setTimeout(flush, 250);
     },
-    [flush],
+    [flush, show],
   );
   return [mocks, save, ready];
 }

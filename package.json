@@ -18,10 +18,11 @@
     "test:watch": "vitest",
     "lint": "biome ci --error-on-warnings .",
     "lint:fix": "biome check --write .",
-    "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm build",
+    "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm build && pnpm scan:build",
     "e2e": "node tests/e2e/run.mjs",
     "store-assets": "node scripts/store-assets.mjs",
-    "site-shots": "node scripts/site-shots.mjs"
+    "site-shots": "node scripts/site-shots.mjs",
+    "scan:build": "node scripts/scan-build.ts"
   },
   "dependencies": {
     "@ai-sdk/anthropic": "^4.0.97",
@@ -31,7 +32,7 @@
     "@ai-sdk/openai-compatible": "^3.0.85",
     "@mozilla/readability": "^0.6.0",
     "ai": "^7.0.163",
-    "axe-core": "^4.14.0",
+    "axe-core": "4.14.0",
     "llm-connect": "^2.8.0",
     "llm-models": "^1.14.1",
     "qrcode": "^1.5.4",

@@ -12,6 +12,7 @@ import {
 import { toCurl, toFetch } from "../lib/har";
 import { Button, bytes, CopyButton, Code, Empty, JsonTree, KV, msText, Notice } from "./components";
 import type { Entry } from "./DevtoolsPanel";
+import { AskAiPane, requestInfoOf } from "./devtools-ai";
 
 export interface GraphqlRow {
   key: string;
@@ -183,6 +184,9 @@ function GraphqlDetail({ row, body, onClose }: { row: GraphqlRow; body: string |
   const pretty = useMemo(() => (operation.query ? prettyQuery(operation.query) : ""), [operation.query]);
   const result = resultFor(body, row);
   const variables = operation.variables === undefined ? "" : JSON.stringify(operation.variables, null, 2);
+  const [tab, setTab] = useState<"operation" | "ai">("operation");
+  // Mounted once opened, then kept while the other tab shows: switching back keeps the answer streaming.
+  const [aiOpened, setAiOpened] = useState(false);
   return (
     <div style={{ overflow: "auto", padding: 12 }} className="stack gql-detail">
       <div className="row">
@@ -198,95 +202,119 @@ function GraphqlDetail({ row, body, onClose }: { row: GraphqlRow; body: string |
         {request.batched ? ` · operation ${operation.index + 1} of ${request.operations.length} in a batched request` : ""}
         {request.files ? ` · ${request.files} file${request.files === 1 ? "" : "s"} uploaded` : ""}
       </p>
-      <div className="row">
-        {pretty ? <CopyButton text={pretty} label="Copy query" /> : null}
-        {variables ? <CopyButton text={variables} label="Copy variables" /> : null}
-        <CopyButton text={toCurl(entry.request)} label="Copy as cURL" />
-        <CopyButton text={toFetch(entry.request)} label="Copy as fetch" />
-      </div>
-      {request.batched ? <p className="muted small">cURL and fetch replay the whole batched request.</p> : null}
+      <nav className="subnav" aria-label="Operation detail">
+        <button type="button" aria-pressed={tab === "operation"} onClick={() => setTab("operation")}>
+          Operation
+        </button>
+        <button
+          type="button"
+          aria-pressed={tab === "ai"}
+          onClick={() => {
+            setTab("ai");
+            setAiOpened(true);
+          }}
+        >
+          Ask AI
+        </button>
+      </nav>
+      {aiOpened ? (
+        <div style={{ display: tab === "ai" ? "block" : "none" }}>
+          <AskAiPane key={row.key} info={requestInfoOf(entry, body)} gql={{ request, operation, result }} />
+        </div>
+      ) : null}
+      {tab === "operation" ? (
+        <>
+          <div className="row">
+            {pretty ? <CopyButton text={pretty} label="Copy query" /> : null}
+            {variables ? <CopyButton text={variables} label="Copy variables" /> : null}
+            <CopyButton text={toCurl(entry.request)} label="Copy as cURL" />
+            <CopyButton text={toFetch(entry.request)} label="Copy as fetch" />
+          </div>
+          {request.batched ? <p className="muted small">cURL and fetch replay the whole batched request.</p> : null}
 
-      <h3>Query</h3>
-      {pretty ? (
-        <Code text={pretty} maxHeight={320} />
-      ) : (
-        <Notice>
-          Persisted query: the request sends no document, only{" "}
-          {operation.persistedHash ? (
-            <>
-              its hash <code className="break">{operation.persistedHash}</code>
-            </>
+          <h3>Query</h3>
+          {pretty ? (
+            <Code text={pretty} maxHeight={320} />
+          ) : (
+            <Notice>
+              Persisted query: the request sends no document, only{" "}
+              {operation.persistedHash ? (
+                <>
+                  its hash <code className="break">{operation.persistedHash}</code>
+                </>
+              ) : (
+                <>
+                  its id <code className="break">{operation.documentId ?? "?"}</code>
+                </>
+              )}
+              . The server holds the query text.
+            </Notice>
+          )}
+          {pretty && operation.persistedHash ? (
+            <p className="muted small break">
+              Persisted query hash: <code>{operation.persistedHash}</code>
+            </p>
+          ) : null}
+
+          <h3>Variables</h3>
+          {operation.variables === undefined ? (
+            <Empty>No variables.</Empty>
+          ) : (
+            <div className="tree card">
+              <JsonTree value={operation.variables} />
+            </div>
+          )}
+
+          <h3>Response</h3>
+          {body === undefined ? (
+            <Empty>Reading the response…</Empty>
+          ) : body === null ? (
+            <Empty>Chrome did not keep the response body (binary, too large or the request failed).</Empty>
+          ) : !result ? (
+            <Code text={body.slice(0, 200_000)} />
           ) : (
             <>
-              its id <code className="break">{operation.documentId ?? "?"}</code>
+              {result.errors.length ? (
+                <section className="gql-errors" aria-label="GraphQL errors">
+                  <b className="t-bad">{result.errors.length === 1 ? "1 error" : `${result.errors.length} errors`}</b>
+                  <ul>
+                    {result.errors.map((e, i) => (
+                      // biome-ignore lint/suspicious/noArrayIndexKey: errors have no id and never reorder
+                      <li key={i}>
+                        <span className="break">{e.message}</span>
+                        {e.path ? <code className="gql-path">{errorPath(e.path)}</code> : null}
+                        {e.code ? <span className="pill t-bad">{e.code}</span> : null}
+                        {e.locations?.length ? (
+                          <span className="muted small"> line {e.locations.map((l) => `${l.line}:${l.column}`).join(", ")}</span>
+                        ) : null}
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              ) : null}
+              {result.hasData ? (
+                <div className="tree card">
+                  <JsonTree name="data" value={result.data} />
+                </div>
+              ) : result.errors.length ? null : (
+                <Empty>No data in the response.</Empty>
+              )}
+              {result.extensions !== undefined ? (
+                <div className="tree card">
+                  <JsonTree name="extensions" value={result.extensions} open={1} />
+                </div>
+              ) : null}
             </>
           )}
-          . The server holds the query text.
-        </Notice>
-      )}
-      {pretty && operation.persistedHash ? (
-        <p className="muted small break">
-          Persisted query hash: <code>{operation.persistedHash}</code>
-        </p>
-      ) : null}
 
-      <h3>Variables</h3>
-      {operation.variables === undefined ? (
-        <Empty>No variables.</Empty>
-      ) : (
-        <div className="tree card">
-          <JsonTree value={operation.variables} />
-        </div>
-      )}
-
-      <h3>Response</h3>
-      {body === undefined ? (
-        <Empty>Reading the response…</Empty>
-      ) : body === null ? (
-        <Empty>Chrome did not keep the response body (binary, too large or the request failed).</Empty>
-      ) : !result ? (
-        <Code text={body.slice(0, 200_000)} />
-      ) : (
-        <>
-          {result.errors.length ? (
-            <section className="gql-errors" aria-label="GraphQL errors">
-              <b className="t-bad">{result.errors.length === 1 ? "1 error" : `${result.errors.length} errors`}</b>
-              <ul>
-                {result.errors.map((e, i) => (
-                  // biome-ignore lint/suspicious/noArrayIndexKey: errors have no id and never reorder
-                  <li key={i}>
-                    <span className="break">{e.message}</span>
-                    {e.path ? <code className="gql-path">{errorPath(e.path)}</code> : null}
-                    {e.code ? <span className="pill t-bad">{e.code}</span> : null}
-                    {e.locations?.length ? (
-                      <span className="muted small"> line {e.locations.map((l) => `${l.line}:${l.column}`).join(", ")}</span>
-                    ) : null}
-                  </li>
-                ))}
-              </ul>
-            </section>
-          ) : null}
-          {result.hasData ? (
-            <div className="tree card">
-              <JsonTree name="data" value={result.data} />
-            </div>
-          ) : result.errors.length ? null : (
-            <Empty>No data in the response.</Empty>
-          )}
-          {result.extensions !== undefined ? (
-            <div className="tree card">
-              <JsonTree name="extensions" value={result.extensions} open={1} />
-            </div>
-          ) : null}
+          <h3>Request headers</h3>
+          <KV rows={entry.request.headers.map((h) => [h.name, h.value])} />
+          <h3>
+            Response headers {entry.response.status} {entry.response.statusText}
+          </h3>
+          <KV rows={entry.response.headers.map((h) => [h.name, h.value])} />
         </>
-      )}
-
-      <h3>Request headers</h3>
-      <KV rows={entry.request.headers.map((h) => [h.name, h.value])} />
-      <h3>
-        Response headers {entry.response.status} {entry.response.statusText}
-      </h3>
-      <KV rows={entry.response.headers.map((h) => [h.name, h.value])} />
+      ) : null}
     </div>
   );
 }

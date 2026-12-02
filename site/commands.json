@@ -532,8 +532,8 @@
     "kind": "panel",
     "category": "utils",
     "title": "JWT decoder",
-    "description": "Header, payload and expiry of a token",
-    "keywords": "jwt token bearer decode"
+    "description": "Header, payload, expiry and algorithm checks of a token, explained by AI",
+    "keywords": "jwt token bearer decode explain jwt ai alg none"
   },
   {
     "id": "encode",
@@ -572,8 +572,8 @@
     "kind": "panel",
     "category": "utils",
     "title": "Regex tester",
-    "description": "Matches and groups, live",
-    "keywords": "regexp regular expression"
+    "description": "Matches and groups, live; write one from a description with AI",
+    "keywords": "regexp regular expression regex from description describe ai generate"
   },
   {
     "id": "diff",
@@ -596,8 +596,24 @@
     "kind": "panel",
     "category": "utils",
     "title": "Cron explainer",
-    "description": "Plain English and next runs",
-    "keywords": "cron crontab schedule"
+    "description": "Plain English and next runs; write one from a sentence with AI",
+    "keywords": "cron crontab schedule cron from sentence describe ai generate"
+  },
+  {
+    "id": "header-explain",
+    "kind": "panel",
+    "category": "utils",
+    "title": "Explain headers",
+    "description": "Response headers explained by AI, with devkit's security and caching checks; secrets masked",
+    "keywords": "explain headers ai response headers http set-cookie cache-control cors hsts security headers what does this header mean llm"
+  },
+  {
+    "id": "csp-writer",
+    "kind": "panel",
+    "category": "utils",
+    "title": "CSP writer",
+    "description": "AI writes a Content-Security-Policy from the page's origins, with a Report-Only rollout and server snippets",
+    "keywords": "write csp ai content security policy generate nonce strict-dynamic report-only nginx apache express helmet next.js netlify vercel llm"
   },
   {
     "id": "url",

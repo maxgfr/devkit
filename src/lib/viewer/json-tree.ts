@@ -22,6 +22,8 @@ export interface RootItems {
   labels: string[];
   errors?: (string | undefined)[];
   texts?: string[];
+  /** Where each item comes from in a larger document (query results): copied paths start there. */
+  paths?: string[];
 }
 
 interface NodeCtl {
@@ -67,6 +69,14 @@ export function createJsonTree(ctx: ViewCtx, value: unknown, items?: RootItems):
     return el("span", "null", "null");
   };
 
+  /** A path inside a root item: relative to the item, or absolute when the item knows where it comes from. */
+  const itemCopyPath = (path: string): string => {
+    const item = itemPath(path);
+    if (!item) return path;
+    const base = items?.paths?.[item.index];
+    return base ? `${base}${item.path.slice(1)}` : item.path;
+  };
+
   const itemIndex = (path: string, depth: number) => (items && depth === 1 ? itemPath(path)?.index : undefined);
 
   const buildNode = (key: string | number | null, v: unknown, path: string, depth: number, inMatch: boolean): NodeCtl => {
@@ -96,7 +106,7 @@ export function createJsonTree(ctx: ViewCtx, value: unknown, items?: RootItems):
     if (key !== null) {
       const label = index !== undefined ? items!.labels[index]! : typeof key === "number" ? String(key) : JSON.stringify(key);
       const k = button(label, typeof key === "number" ? "key idx" : "key");
-      k.title = `${index !== undefined ? itemPath(path)!.path : path} (click to copy the path)`;
+      k.title = `${index !== undefined ? itemCopyPath(path) : path} (click to copy the path)`;
       line.append(k, el("span", "colon", ": "));
     }
     if (error) {
@@ -203,8 +213,8 @@ export function createJsonTree(ctx: ViewCtx, value: unknown, items?: RootItems):
       else expand(ctl);
     } else if (target.classList.contains("key")) {
       const item = items ? itemPath(ctl.path) : null;
-      const path = item ? item.path : ctl.path;
-      const where = item ? ` (${items!.labels[item.index]})` : "";
+      const path = item ? itemCopyPath(ctl.path) : ctl.path;
+      const where = item && !items?.paths?.[item.index] ? ` (${items!.labels[item.index]})` : "";
       ctx.toast((await ctx.copy(path)) ? `Copied ${path}${where}` : "Could not copy the path.");
     }
   });

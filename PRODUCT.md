@@ -18,6 +18,7 @@ devkit is one Chrome extension that replaces the handful of single-purpose exten
 
 - Bring your own model: AI analyses run from the browser against any provider of the llm-models catalog or a local server (Ollama, LM Studio, Jan) through llm-connect. No devkit server, no devkit account, the key stays encrypted on the device.
 - The AI is fed by the same inspectors the developer sees (JSON-LD findings, security checks, Web Vitals, captured errors), so an answer cites the page's actual data.
+- The same model answers where the developer already is: an Ask AI drawer in the data page viewer (an extension frame the page cannot read), an Ask AI tab in the DevTools panel for one request or GraphQL operation, and Utils (regex, cron, JWT, response headers, CSP writer). Keys, tokens and cookie values are masked before anything is sent (personal data too in documents, JWTs and headers), and answers that become code (a regex, a cron line, a query, a CSP) are checked by devkit before use.
 - One registry drives a command palette (Alt+Shift+D), a side panel, a DevTools panel, shortcuts and context menus.
 
 ## Operating Context
@@ -28,7 +29,7 @@ Chrome 116+, side panel next to the page, DevTools open on the side, localhost /
 
 - Tabs: Cache, Inspect, Security, Page, Network, AI, Utils, plus a DevTools panel. Full list in README.md.
 - Accessibility audit: axe-core (MPL-2.0) bundled and injected on demand in the isolated world, never fetched remotely; the Overview audits pages of up to 3,000 elements on its own.
-- Install-time permissions: activeTab, scripting, storage, sidePanel, contextMenus, declarativeNetRequest, debugger (the last two cannot be optional in Chrome). browsingData, cookies, contentSettings and site access are optional and asked on first use.
+- Install-time permissions: access to all sites (the data page viewer formats data documents on every site, on by default), activeTab, scripting, storage, sidePanel, contextMenus, declarativeNetRequest, debugger (the last two cannot be optional in Chrome). browsingData, cookies, contentSettings, webRequest and webNavigation are optional and asked on first use.
 - AI cost is the user's own provider bill; devkit shows token counts and a cost estimate from llm-models prices.
 - Open decisions: license. The repository is public on GitHub, with the site on GitHub Pages.
 
@@ -41,7 +42,7 @@ Chrome 116+, side panel next to the page, DevTools open on the side, localhost /
 ## Evidence on Hand
 
 - Real screenshots of the extension on Wikipedia and on a local test page (JSON-LD analyzer, headers grade, AI answer, popup palette, options).
-- Verified runs: 859 unit tests, 322 end-to-end checks in Chromium, a real Anthropic analysis of Wikipedia's JSON-LD (≈4k tokens in, 4.5k out, $0.053).
+- Verified runs: 1,008 unit tests, 347 end-to-end checks in Chromium, a real Anthropic analysis of Wikipedia's JSON-LD (≈4k tokens in, 4.5k out, $0.053).
 - No users, testimonials, download counts or store ratings exist: never invent them.
 
 ## Product Principles

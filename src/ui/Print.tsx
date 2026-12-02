@@ -5,6 +5,7 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { browser } from "wxt/browser";
 import { PRINT_REPORT_KEY, type PrintReport } from "../lib/report";
+import { SAFE_MARKDOWN_COMPONENTS } from "./markdown-components";
 
 export function PrintApp() {
   const [report, setReport] = useState<PrintReport | null | undefined>();
@@ -36,10 +37,7 @@ export function PrintApp() {
         </button>
       </div>
       <article className="markdown print-report">
-        <ReactMarkdown
-          remarkPlugins={[remarkGfm]}
-          components={{ a: ({ node: _n, ...props }) => <a {...props} target="_blank" rel="noreferrer" /> }}
-        >
+        <ReactMarkdown remarkPlugins={[remarkGfm]} components={SAFE_MARKDOWN_COMPONENTS}>
           {report.markdown}
         </ReactMarkdown>
       </article>

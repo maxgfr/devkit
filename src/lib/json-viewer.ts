@@ -1,12 +1,12 @@
 // Pure logic of the data page viewer's JSON tree (src/lib/viewer/json-tree.ts, mounted by src/entrypoints/data-viewer.ts): no
 // browser APIs, so the content script and the tests share it. The other formats are in ./formats and
-// ./data-viewer; the ids keep their JSON names so the Options toggle of earlier versions stays on.
+// ./data-viewer.
 
-/** Id of the runtime-registered content script that formats data pages (Options › Data page viewer). */
-export const JSON_VIEWER_SCRIPT_ID = "devkit-json-viewer";
-export const JSON_VIEWER_SCRIPT_IDS = [JSON_VIEWER_SCRIPT_ID];
-/** Built file of the content script, for `registerContentScripts`: the gate that injects the viewer on data pages. */
-export const JSON_VIEWER_FILE = "content-scripts/json-viewer.js";
+/**
+ * Ids of the gate content script that earlier versions registered at runtime from Options › Data page
+ * viewer. The gate is a static content script now: the background unregisters these on update.
+ */
+export const JSON_VIEWER_SCRIPT_IDS = ["devkit-json-viewer"];
 /** Id of the element that hosts the viewer's shadow root: present once a page is formatted. */
 export const JSON_VIEWER_HOST_ID = "devkit-json-viewer";
 /** Above this many characters the document is shown raw, with a "Format anyway" button. */

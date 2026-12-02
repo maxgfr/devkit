@@ -72,6 +72,8 @@ export function useInPage<Args extends unknown[], R>(
 export function AccessGate({ children }: { children?: ReactNode }) {
   const page = usePage();
   if (page.canScript) return <>{children}</>;
+  // Still checking: access to all sites is granted at install, so do not flash a warning.
+  if (page.access === "unknown") return null;
   if (page.access === "unscriptable" || (page.url && !page.origin))
     return (
       <Notice kind="warn">
@@ -80,7 +82,10 @@ export function AccessGate({ children }: { children?: ReactNode }) {
     );
   return (
     <Notice kind="warn">
-      <span className="grow">devkit needs access to {page.origin ? <b>{new URL(page.origin).host}</b> : "this tab"} to read the page.</span>
+      <span className="grow">
+        devkit needs access to {page.origin ? <b>{new URL(page.origin).host}</b> : "this tab"} to read the page: its site access is limited
+        in Chrome's extension settings.
+      </span>
       {page.origin ? <Button onClick={() => page.requestAccess("site")}>Allow on this site</Button> : null}
       <Button variant="primary" onClick={() => page.requestAccess("all")}>
         Allow on all sites
