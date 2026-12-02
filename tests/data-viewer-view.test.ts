@@ -493,6 +493,35 @@ describe("data viewer: tools", () => {
     expect(onAskAi).toHaveBeenCalledOnce();
   });
 
+  it("opens the AI page in a drawer with a nonce, and closes it with its button or Escape", () => {
+    // happy-dom does not load iframe pages: it logs a NotSupportedError for each drawer opened here.
+    let api: ViewerApi | undefined;
+    mountWith(DATA, {
+      aiFrameUrl: "chrome-extension://id/data-ai.html",
+      onApi: (a) => {
+        api = a;
+      },
+    });
+    expect(api!.aiNonce()).toBeNull();
+    tool("Ask AI")!.click();
+    const frame = $(".ai-drawer iframe") as HTMLIFrameElement;
+    const nonce = api!.aiNonce();
+    expect(nonce).toMatch(/^[0-9a-f]{32}$/);
+    expect(frame.getAttribute("src")).toBe(`chrome-extension://id/data-ai.html#n=${nonce}`);
+    expect(tool("Ask AI")!.getAttribute("aria-expanded")).toBe("true");
+    expect($(".app")!.classList.contains("ai-open")).toBe(true);
+    inPanel(".ai-drawer", "Close").click();
+    expect($(".ai-drawer")).toBeNull();
+    expect(api!.aiNonce()).toBeNull();
+    tool("Ask AI")!.click();
+    expect(api!.aiNonce()).not.toBe(nonce);
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect($(".ai-drawer")).toBeNull();
+    tool("Ask AI")!.click();
+    api!.closeAi();
+    expect($(".ai-drawer")).toBeNull();
+  });
+
   it("gives the extension a snapshot and a way to run queries", () => {
     let api: ViewerApi | undefined;
     mountWith(DATA, {

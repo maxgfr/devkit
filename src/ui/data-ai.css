@@ -1,0 +1,80 @@
+/* The data viewer's Ask AI drawer (data-ai.html): a narrow page framed beside the document. */
+.data-ai {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 12px 14px;
+  min-height: 100vh;
+}
+.data-ai-head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.data-ai-actions {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.data-ai-actions .action {
+  padding: 6px 9px;
+}
+.data-ai-actions .action:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.data-ai-actions .action:disabled:hover {
+  border-color: var(--line);
+}
+.data-ai .chat {
+  gap: 8px;
+}
+.data-ai-run {
+  margin: 0;
+}
+.data-ai-composer {
+  position: sticky;
+  bottom: 0;
+  padding-top: 6px;
+  background: var(--bg);
+}
+.data-ai-composer textarea {
+  min-height: 64px;
+  font-family: var(--sans);
+  font-size: 13px;
+}
+.data-ai-modes {
+  display: inline-flex;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.data-ai-modes button {
+  border: 1px solid var(--line);
+  background: var(--bg);
+  padding: 3px 10px;
+  cursor: pointer;
+}
+.data-ai-modes button:first-child {
+  border-radius: var(--radius) 0 0 var(--radius);
+}
+.data-ai-modes button:last-child {
+  border-radius: 0 var(--radius) var(--radius) 0;
+  margin-left: -1px;
+}
+.data-ai-modes button[aria-pressed="true"] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-fg);
+}
+.data-ai-modes button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.data-ai-note {
+  margin: 0;
+}

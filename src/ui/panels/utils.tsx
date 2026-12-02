@@ -608,12 +608,12 @@ export function Cron() {
       title="Cron explainer"
       hint="Five fields: minute hour day-of-month month day-of-week. Aliases like @daily work too. Times are local."
     >
-      <Suspense fallback={null}>
-        <CronAi onUse={setExpr} />
-      </Suspense>
       <input aria-label="Cron expression" className="mono" value={expr} onChange={(e) => setExpr(e.target.value)} />
       <ErrorText error={result.error} />
       {result.value ? <CronResult value={result.value} /> : null}
+      <Suspense fallback={null}>
+        <CronAi onUse={setExpr} />
+      </Suspense>
     </Section>
   );
 }

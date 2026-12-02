@@ -1,8 +1,10 @@
 import { browser } from "wxt/browser";
 import { actionContext, findAction, NO_CACHE_RULE_BASE } from "../lib/actions";
+import { DATA_AI_PAGE, isDataAiRequest, viewerMessage } from "../lib/data-ai";
 import { DATA_VIEWER_FILE, DATA_VIEWER_MESSAGE } from "../lib/data-viewer";
 import { dataViewerAuto } from "../lib/data-viewer-settings";
 import { loadEnvs, matchEnv, showRibbon } from "../lib/envs";
+import { handleFetchText, isFetchTextRequest } from "../lib/fetch-text";
 import { JSON_VIEWER_SCRIPT_IDS } from "../lib/json-viewer";
 import { installMockSession } from "../lib/mock-session";
 import { hasPermission } from "../lib/permissions";
@@ -135,6 +137,28 @@ export default defineBackground(() => {
         });
       })
       .catch(() => undefined);
+  });
+
+  // The data viewer's Diff tool fetches other origins through here, without cookies. Content scripts only:
+  // extension pages fetch on their own.
+  browser.runtime.onMessage.addListener((message: unknown, sender, sendResponse) => {
+    if (!isFetchTextRequest(message) || sender.id !== browser.runtime.id || sender.tab?.id === undefined) return;
+    if (sender.url?.startsWith(browser.runtime.getURL("/"))) return;
+    handleFetchText(message.url).then(sendResponse, (e) => sendResponse({ ok: false, error: String(e) }));
+    return true;
+  });
+
+  // The data viewer's Ask AI drawer (data-ai.html, framed by the viewer in the tab) asks for the document, to run a
+  // query or to close: relayed to the viewer's content script in the same tab, which answers only for its own drawer.
+  browser.runtime.onMessage.addListener((message: unknown, sender, sendResponse) => {
+    if (!isDataAiRequest(message) || sender.id !== browser.runtime.id) return;
+    const tabId = sender.tab?.id;
+    if (tabId === undefined || !sender.url?.startsWith(browser.runtime.getURL(DATA_AI_PAGE))) return;
+    browser.tabs.sendMessage(tabId, viewerMessage(message)).then(
+      (reply) => sendResponse(reply ?? { ok: false, error: "The data viewer did not answer: reload the page and open Ask AI again." }),
+      () => sendResponse({ ok: false, error: "The data viewer is gone: reload the page and open Ask AI again." }),
+    );
+    return true;
   });
 
   // The Dependencies box on GitHub / GitLab pages asks here: the registries allow any origin, and the answers are

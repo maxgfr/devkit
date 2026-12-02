@@ -168,4 +168,18 @@ input.url { flex: 1 1 20em; min-width: 12em; }
 .dl.del { background: color-mix(in srgb, var(--bad) 12%, transparent); }
 .dl.fold { color: var(--fg-3); font-style: italic; background: var(--bg-2); }
 .wrap .dl, .wrap pre.code { white-space: pre-wrap; overflow-wrap: anywhere; }
+/* Ask AI drawer */
+.app.ai-open { margin-right: var(--ai-w, 400px); }
+.ai-drawer {
+  position: fixed; top: 0; right: 0; bottom: 0; z-index: 6; width: var(--ai-w, 400px);
+  display: flex; flex-direction: column; background: var(--bg); border-left: 1px solid var(--line);
+  box-shadow: -6px 0 18px color-mix(in srgb, #000 10%, transparent);
+}
+.ai-head { display: flex; align-items: center; gap: 8px; padding: 8px 10px 8px 14px; background: var(--bg-2); border-bottom: 1px solid var(--line); }
+.ai-head .meta { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ai-frame { flex: 1; width: 100%; min-height: 0; border: 0; background: var(--bg); color-scheme: light dark; }
+.ai-resize { position: absolute; top: 0; bottom: 0; left: -4px; width: 8px; cursor: col-resize; z-index: 1; touch-action: none; }
+.ai-resize:hover, .ai-resize:focus-visible { background: color-mix(in srgb, var(--accent) 35%, transparent); outline: none; }
+.ai-drawer.resizing .ai-frame { pointer-events: none; }
+@media (max-width: 720px) { .app.ai-open { margin-right: 0; } .ai-drawer { width: 100%; } .ai-resize { display: none; } }
 `;

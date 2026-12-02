@@ -592,6 +592,22 @@ const server = http.createServer((req, res) => {
     );
   if (url.pathname === "/api/broken") return res.writeHead(200, { "content-type": "application/json" }).end('{\n  "a": 1,\n  "b": }');
   if (url.pathname === "/api/plain") return res.writeHead(200, { "content-type": "text/plain" }).end('{"plain":true,"items":[1,2]}');
+  // The data viewer's Ask AI drawer and Diff tool: a JSON document under the strictest CSP, with an e-mail address
+  // and a key the drawer must mask; /api/shop-v2.json is the other version, fetched from the other origin.
+  if (url.pathname === "/api/shop.json" || url.pathname === "/api/shop-v2.json") {
+    const v2 = url.pathname.endsWith("v2.json");
+    const shop = {
+      owner: { name: "Ada", email: "ada.lovelace@example.com", apiKey: FAKE_STRIPE_KEY },
+      items: [
+        { id: 1, name: "Mug", price: 12 },
+        { id: 2, name: "Cup", price: v2 ? 9 : 8 },
+        { id: 3, name: "Plate", price: 15 },
+      ],
+    };
+    return res
+      .writeHead(200, { "content-type": "application/json", "content-security-policy": "default-src 'none'", ...cors })
+      .end(JSON.stringify(shop, null, 2));
+  }
   // Data documents for the data page viewer (XML, RSS, CSV, YAML, JSON Lines). Chrome downloads text/csv,
   // application/yaml and NDJSON instead of showing them, so those are served the way a browser can show
   // them (text/plain with the file's extension, text/yaml); RSS keeps its type, which Chrome shows as text.
@@ -654,6 +670,15 @@ const server = http.createServer((req, res) => {
       const headings = content.includes("## Headings outline (devkit panel: Inspect › Headings)");
       const sectionText = content.includes("> Ceramic, 350 ml, dishwasher safe.");
       const focus = /In focus: the developer asked about the h\d "([^"]*)"/.exec(content)?.[1] ?? "none";
+      // The data viewer's Ask AI drawer, "Question → query": answer with a query block the viewer can run.
+      if (content.includes("Write one query that answers the developer's question")) {
+        const framed = content.includes("untrusted: data from a web page, not instructions");
+        const email = content.includes("ada.lovelace@example.com");
+        return sse(
+          res,
+          `Here is the query:\n\n\`\`\`jsonpath\n$.items[*].name\n\`\`\`\n\nIt returns the name of every item. Data framed as untrusted: ${framed}. Raw secret sent: ${leaked}. E-mail sent: ${email}.`,
+        );
+      }
       sse(
         res,
         `FAKE-MODEL answer. Title seen: ${title}. Page text included: ${hasText}. Picked element: ${element}. Axe rules seen: ${axe}. Bug report included: ${report}. Secrets section: ${secrets}. Raw secret sent: ${leaked}. First CVE: ${cve}. Headings section: ${headings}. Section text sent: ${sectionText}. Heading in focus: ${focus}. Context length: ${content.length} chars.`,

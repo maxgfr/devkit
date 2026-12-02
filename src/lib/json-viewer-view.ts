@@ -46,7 +46,7 @@ export interface ViewerServices {
   fetchText?(url: string): Promise<string>;
   /** The AI drawer's page: the Ask AI button shows only when it is set. */
   aiFrameUrl?: string;
-  /** Ask AI was clicked. */
+  /** The AI drawer was opened (Ask AI). */
   onAskAi?(): void;
   /** Called once the viewer is mounted, with what other parts of devkit can do with it. */
   onApi?(api: ViewerApi): void;
@@ -67,6 +67,19 @@ export interface ViewerApi {
   snapshot(): ViewerSnapshot;
   /** Runs a query (JSONPath or jq-lite) and shows its results, as if typed in the Query bar. */
   applyQuery(q: string): { ok: boolean; error?: string; count?: number };
+  /** The open AI drawer's nonce (the `#n=` of its page's URL), or null when the drawer is closed. */
+  aiNonce(): string | null;
+  /** Closes the AI drawer (its page goes away, which stops any answer being streamed). */
+  closeAi(): void;
+}
+
+/** Width of the AI drawer, in CSS pixels: default, and bounds when resized. */
+export const AI_DRAWER_WIDTH = { initial: 400, min: 300, max: 900 };
+
+/** 128 random bits, hex: the AI drawer's page proves with it that this viewer opened it. */
+function drawerNonce(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
 /** Results shown at most for one query. */
@@ -431,11 +444,8 @@ function createViewer(doc: Document, shadow: ShadowRoot, host: HTMLElement, inpu
   const diffBtn = button("Diff", undefined, "Compare with pasted JSON or another URL");
   for (const b of [queryBtn, typesBtn, diffBtn]) b.setAttribute("aria-pressed", "false");
   tools.append(queryBtn, typesBtn, diffBtn);
-  if (services.aiFrameUrl) {
-    const askBtn = button("Ask AI", "ask", "Ask your AI model about this document");
-    askBtn.addEventListener("click", () => services.onAskAi?.());
-    tools.append(askBtn);
-  }
+  const askBtn = services.aiFrameUrl ? button("Ask AI", "ask", "Ask your AI model about this document") : null;
+  if (askBtn) tools.append(askBtn);
   bar.append(
     brand,
     seg,
@@ -492,6 +502,99 @@ function createViewer(doc: Document, shadow: ShadowRoot, host: HTMLElement, inpu
   toastEl.setAttribute("aria-live", "polite");
   app.append(top, banner, panelArea, view, toastEl);
   shadow.append(style, app);
+
+  /* The Ask AI drawer: an extension page in an iframe, on the right; the document stays usable beside it. */
+  let ai: { nonce: string; drawer: HTMLElement } | null = null;
+  let aiWidth = AI_DRAWER_WIDTH.initial;
+  const setAiWidth = (w: number) => {
+    const max = Math.max(AI_DRAWER_WIDTH.min, Math.min(AI_DRAWER_WIDTH.max, (doc.defaultView?.innerWidth ?? 1200) - 240));
+    aiWidth = Math.round(Math.max(AI_DRAWER_WIDTH.min, Math.min(max, w)));
+    app.style.setProperty("--ai-w", `${aiWidth}px`);
+    if (ai) ai.drawer.querySelector('[role="separator"]')?.setAttribute("aria-valuenow", String(aiWidth));
+  };
+  const closeAi = () => {
+    if (!ai) return;
+    ai.drawer.remove();
+    ai = null;
+    app.classList.remove("ai-open");
+    askBtn?.setAttribute("aria-pressed", "false");
+    askBtn?.setAttribute("aria-expanded", "false");
+    askBtn?.focus();
+  };
+  const openAi = () => {
+    if (ai || !services.aiFrameUrl) return;
+    const nonce = drawerNonce();
+    const drawer = el("aside", "ai-drawer");
+    drawer.id = "devkit-ai-drawer";
+    drawer.setAttribute("aria-label", "Ask AI");
+    const head = el("div", "ai-head");
+    const closeBtn = button("Close", undefined, "Close the AI drawer (Escape)");
+    closeBtn.setAttribute("aria-label", "Close the AI drawer");
+    closeBtn.addEventListener("click", closeAi);
+    head.append(
+      el("strong", undefined, "Ask AI"),
+      el("span", "meta", "about this document, with your model"),
+      el("span", "grow"),
+      closeBtn,
+    );
+    // Drag the left edge (or use the arrow keys on it) to resize.
+    const handle = el("div", "ai-resize");
+    handle.setAttribute("role", "separator");
+    handle.setAttribute("aria-orientation", "vertical");
+    handle.setAttribute("aria-label", "Resize the AI drawer");
+    handle.setAttribute("aria-valuemin", String(AI_DRAWER_WIDTH.min));
+    handle.setAttribute("aria-valuemax", String(AI_DRAWER_WIDTH.max));
+    handle.setAttribute("aria-valuenow", String(aiWidth));
+    handle.tabIndex = 0;
+    handle.addEventListener("keydown", (event) => {
+      if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+      event.preventDefault();
+      setAiWidth(aiWidth + (event.key === "ArrowLeft" ? 40 : -40));
+    });
+    handle.addEventListener("pointerdown", (event) => {
+      event.preventDefault();
+      handle.setPointerCapture?.(event.pointerId);
+      drawer.classList.add("resizing");
+      const startX = event.clientX;
+      const startW = aiWidth;
+      const move = (e: PointerEvent) => setAiWidth(startW + (startX - e.clientX));
+      const up = () => {
+        drawer.classList.remove("resizing");
+        handle.removeEventListener("pointermove", move);
+        handle.removeEventListener("pointerup", up);
+        handle.removeEventListener("pointercancel", up);
+      };
+      handle.addEventListener("pointermove", move);
+      handle.addEventListener("pointerup", up);
+      handle.addEventListener("pointercancel", up);
+    });
+    const frame = el("iframe", "ai-frame");
+    frame.title = "devkit Ask AI";
+    frame.setAttribute("allow", "clipboard-write");
+    frame.src = `${services.aiFrameUrl}#n=${nonce}`;
+    drawer.append(handle, head, frame);
+    app.append(drawer);
+    ai = { nonce, drawer };
+    setAiWidth(aiWidth);
+    app.classList.add("ai-open");
+    askBtn?.setAttribute("aria-pressed", "true");
+    askBtn?.setAttribute("aria-expanded", "true");
+    frame.addEventListener("load", () => frame.focus(), { once: true });
+    services.onAskAi?.();
+  };
+  if (askBtn) {
+    askBtn.setAttribute("aria-pressed", "false");
+    askBtn.setAttribute("aria-expanded", "false");
+    askBtn.setAttribute("aria-controls", "devkit-ai-drawer");
+    askBtn.addEventListener("click", () => (ai ? closeAi() : openAi()));
+    // Escape closes the drawer, unless a field of the viewer uses it (clearing the filter or the query).
+    doc.addEventListener("keydown", (event) => {
+      if (event.key !== "Escape" || !ai || event.defaultPrevented) return;
+      const target = event.composedPath()[0] as HTMLElement | undefined;
+      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA") && (target as HTMLInputElement).value) return;
+      closeAi();
+    });
+  }
 
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
   const toast = (message: string) => {
@@ -850,5 +953,7 @@ function createViewer(doc: Document, shadow: ShadowRoot, host: HTMLElement, inpu
       queryInput.value = q;
       return runQueryText(q);
     },
+    aiNonce: () => ai?.nonce ?? null,
+    closeAi,
   };
 }

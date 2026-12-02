@@ -2444,6 +2444,10 @@ try {
   await checkDataFormats(jsonTab, viewer, runFormat, tabOf);
   // ---- end of the data page viewer block ----
 
+  // ---- Data page viewer: Ask AI drawer, under a strict CSP, and Diff with another origin ----
+  await checkDataAi(jsonTab, viewer);
+  // ---- end of the Ask AI drawer block ----
+
   // Options
   const options = await context.newPage();
   options.on("pageerror", (e) => extErrors.push(`options pageerror: ${e.message}`));
@@ -2971,6 +2975,119 @@ try {
   // ---- end DevTools panel › GraphQL ----
 
   check("no errors in extension pages", extErrors.length === 0, extErrors.slice(0, 5).join(" | "));
+
+  /**
+   * The data viewer's Ask AI drawer on a JSON page served with `Content-Security-Policy: default-src 'none'`:
+   * the extension frame loads, gets the document through the background (masked), asks the fake model for a
+   * query and runs it in the viewer. Then Diff against the same document's other version on the other
+   * origin (localhost vs 127.0.0.1), fetched by the background. Uses the fake model saved in the AI block.
+   */
+  async function checkDataAi(page, viewer) {
+    const v = viewer(page);
+    const frameErrors = [];
+    const onConsole = (m) => {
+      if (m.type() === "error" && m.location().url.startsWith(`chrome-extension://${id}/`)) frameErrors.push(m.text());
+    };
+    page.on("console", onConsole);
+    await page.goto(`${base}/api/shop.json`);
+    await v
+      .locator(".node[data-path='$.items[2].name']")
+      .waitFor({ timeout: 5000 })
+      .catch(() => undefined);
+    check(
+      "data viewer: a JSON page under CSP default-src 'none' opens formatted",
+      (await v.locator(".node[data-path='$.items[2].name'] .s").count()) === 1 && (await page.locator("pre").first().isHidden()),
+    );
+
+    await v.getByRole("button", { name: "Ask AI" }).click();
+    const frameEl = v.locator("iframe.ai-frame");
+    const drawer = frameEl.contentFrame();
+    await drawer
+      .getByText("fake-model", { exact: false })
+      .first()
+      .waitFor({ timeout: 8000 })
+      .catch(() => undefined);
+    const head = await drawer
+      .locator(".data-ai-head")
+      .innerText()
+      .catch(() => "");
+    check(
+      "data viewer: Ask AI opens the drawer frame under a strict CSP, with the document and the model",
+      (await frameEl.count()) === 1 && head.includes("JSON") && head.includes("/api/shop.json") && head.includes("fake-model"),
+      head.replace(/\s+/g, " "),
+    );
+
+    await drawer.getByRole("button", { name: "Question → query" }).click();
+    await drawer.getByLabel("Question").fill("What are the names of the items?");
+    // Clicking waits for the button, enabled once the model and its limits are loaded.
+    await drawer.getByRole("button", { name: "Write the query" }).click();
+    const runBtn = drawer.getByRole("button", { name: "Run in viewer" });
+    await runBtn.waitFor({ timeout: 15_000 }).catch(() => undefined);
+    const reply = await drawer
+      .locator(".msg.assistant")
+      .last()
+      .innerText()
+      .catch(() => "");
+    check(
+      "data viewer: the drawer streams the model's query, the document framed as untrusted and masked",
+      reply.includes("$.items[*].name") &&
+        reply.includes("Data framed as untrusted: true") &&
+        reply.includes("Raw secret sent: false") &&
+        reply.includes("E-mail sent: false") &&
+        (await runBtn.count()) === 1,
+      reply.replace(/\s+/g, " ").slice(0, 300),
+    );
+
+    await runBtn.click().catch(() => undefined);
+    const ran = await drawer
+      .getByRole("status")
+      .filter({ hasText: "shown in the viewer" })
+      .innerText({ timeout: 5000 })
+      .catch(() => "");
+    const results = await v
+      .locator(".querybar .meta")
+      .first()
+      .innerText()
+      .catch(() => "");
+    check(
+      "data viewer: Run in viewer runs the query and shows its results",
+      ran.startsWith("3 results") &&
+        results === "3 results" &&
+        (await v.locator("input.query").inputValue()) === "$.items[*].name" &&
+        (await v.locator(".view .s", { hasText: '"Plate"' }).count()) === 1,
+      `${ran} | ${results}`,
+    );
+    if (shots) await page.screenshot({ path: join(shots, "data-viewer-ask-ai.png") });
+
+    await v.locator(".ai-drawer").getByRole("button", { name: "Close the AI drawer" }).click();
+    check("data viewer: the drawer closes", (await v.locator(".ai-drawer").count()) === 0);
+    check("data viewer: no errors in the drawer frame", frameErrors.length === 0, frameErrors.slice(0, 3).join(" | "));
+    page.off("console", onConsole);
+
+    // Diff by URL: the other version on the other origin goes through the background's devkit:fetch-text.
+    const other = `${base.replace("127.0.0.1", "localhost")}/api/shop-v2.json`;
+    await v
+      .getByRole("button", { name: "Back to document" })
+      .click()
+      .catch(() => undefined);
+    await v.getByRole("button", { name: "Diff", exact: true }).click();
+    await v.getByLabel("URL of a JSON document to compare with").fill(other);
+    await v.locator(".tool-panel").getByRole("button", { name: "Fetch" }).click();
+    await v
+      .locator(".changes li")
+      .first()
+      .waitFor({ timeout: 8000 })
+      .catch(() => undefined);
+    const changes = await v
+      .locator(".diff-out")
+      .innerText()
+      .catch(() => "");
+    check(
+      "data viewer: Diff fetches a cross-origin URL through the background",
+      (await v.locator(".changes li").count()) === 1 && changes.includes("$.items[1].price") && changes.includes("9"),
+      changes.replace(/\s+/g, " ").slice(0, 200),
+    );
+  }
 
   /**
    * The data page viewer on each format, on by default (the gate script asks the
