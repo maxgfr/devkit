@@ -52,3 +52,42 @@ export function relative(ms: number): string {
   }
   return "now";
 }
+
+export interface JwtCheck {
+  id: string;
+  label: string;
+  level: "good" | "warn" | "bad" | "info";
+  detail: string;
+}
+
+/** Local checks on a decoded token: algorithm, lifetime and key-location header fields. The signature is never checked. */
+export function jwtChecks(jwt: Pick<DecodedJwt, "header" | "payload">, now = Date.now()): JwtCheck[] {
+  const out: JwtCheck[] = [];
+  const add = (id: string, label: string, level: JwtCheck["level"], detail: string) => out.push({ id, label, level, detail });
+  const alg = typeof jwt.header.alg === "string" ? jwt.header.alg : null;
+  if (alg === null) add("alg", "Algorithm", "bad", "No alg in the header.");
+  else if (alg.toLowerCase() === "none") add("alg", "Algorithm", "bad", "alg is none: the token is not signed, servers must reject it.");
+  else if (/^HS/i.test(alg))
+    add("alg", "Algorithm", "info", `${alg}: a shared secret (HMAC), so whoever can verify the token can also sign one.`);
+  else add("alg", "Algorithm", "good", `${alg}: asymmetric signature.`);
+  for (const k of ["jku", "x5u", "jwk"])
+    if (k in jwt.header)
+      add(
+        `header-${k}`,
+        `Header ${k}`,
+        "warn",
+        `The key comes from the token itself (${k}): servers must ignore it or pin it to known keys.`,
+      );
+  const time = (c: string) => (typeof jwt.payload[c] === "number" ? (jwt.payload[c] as number) * 1000 : null);
+  const exp = time("exp");
+  const iat = time("iat");
+  const nbf = time("nbf");
+  if (exp === null) add("exp", "Expiry", "warn", "No exp claim: the token never expires.");
+  else if (exp < now) add("exp", "Expiry", "bad", `Expired ${relative(exp - now)}.`);
+  else add("exp", "Expiry", "good", `Expires ${relative(exp - now)}.`);
+  if (nbf !== null && nbf > now) add("nbf", "Not before", "warn", `Not valid yet: usable ${relative(nbf - now)}.`);
+  if (iat !== null && iat > now + 60_000) add("iat", "Issued at", "warn", `Issued in the future (${relative(iat - now)}): clock skew?`);
+  if (exp !== null && iat !== null && exp - iat > 86_400_000)
+    add("lifetime", "Lifetime", "info", `Valid for ${Math.round((exp - iat) / 3_600_000)} hours: long for an access token.`);
+  return out;
+}

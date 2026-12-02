@@ -1,22 +1,27 @@
 import QRCode from "qrcode";
-import { useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { browser } from "wxt/browser";
 import { readBodyText } from "../../lib/page/collect";
 import { runInTab } from "../../lib/inject";
 import { contrast, parseColor, toHex, toHsl, toRgb } from "../../lib/utils/color";
-import { explainCron } from "../../lib/utils/cron";
+import { type CronExplanation, explainCron } from "../../lib/utils/cron";
 import { diffLines } from "../../lib/utils/diff";
 import { type Codec, decodeWith, encodeWith } from "../../lib/utils/encode";
 import { HASH_ALGOS, hash, hmac, sri } from "../../lib/utils/hash";
 import { jsonPaths, parseJson, sortKeys, toTypeScript } from "../../lib/utils/json";
 import { inferShape, shapeToJsonSchema, shapeToZod } from "../../lib/utils/schema";
-import { decodeJwt } from "../../lib/utils/jwt";
+import { decodeJwt, jwtChecks } from "../../lib/utils/jwt";
 import { runRegex } from "../../lib/utils/regex";
 import { parseTime } from "../../lib/utils/time";
 import { inspectUuid, nanoid, uuidV4, uuidV7 } from "../../lib/utils/uuid";
-import { Button, Code, CopyButton, download, Empty, ErrorText, JsonTree, KV, Notice, Section, useToast } from "../components";
+import { Button, Checks, Code, CopyButton, download, Empty, ErrorText, JsonTree, KV, Notice, Section, useToast } from "../components";
 import { useStored } from "../hooks";
 import { usePage } from "../page";
+
+// The "Ask AI" rows load the AI stack only when a Utils tool is shown.
+const RegexAi = lazy(() => import("./utils-ai").then((m) => ({ default: m.RegexAi })));
+const CronAi = lazy(() => import("./utils-ai").then((m) => ({ default: m.CronAi })));
+const JwtAi = lazy(() => import("./utils-ai").then((m) => ({ default: m.JwtAi })));
 
 const JSON_VIEW_LABELS: Record<string, string> = { ts: "TypeScript", schema: "JSON Schema", zod: "Zod", min: "Minify" };
 
@@ -139,6 +144,10 @@ export function Jwt() {
           {decoded.value.expired !== null ? (
             <Notice kind={decoded.value.expired ? "bad" : "good"}>{decoded.value.expired ? "Expired." : "Not expired."}</Notice>
           ) : null}
+          <Checks checks={jwtChecks(decoded.value).filter((c) => c.id !== "exp" || decoded.value.expired === null)} />
+          <Suspense fallback={null}>
+            <JwtAi token={token} />
+          </Suspense>
           {decoded.value.claims.length ? <KV rows={decoded.value.claims.map((c) => [c.name, c.value])} /> : null}
           <h3>Header</h3>
           <Code text={JSON.stringify(decoded.value.header, null, 2)} />
@@ -404,6 +413,15 @@ export function Regex() {
   }
   return (
     <Section title="Regex tester">
+      <Suspense fallback={null}>
+        <RegexAi
+          sample={text}
+          onUse={(p, f) => {
+            setPattern(p);
+            setFlags(f);
+          }}
+        />
+      </Suspense>
       <div className="row">
         <span className="mono muted">/</span>
         <input
@@ -590,29 +608,37 @@ export function Cron() {
       title="Cron explainer"
       hint="Five fields: minute hour day-of-month month day-of-week. Aliases like @daily work too. Times are local."
     >
+      <Suspense fallback={null}>
+        <CronAi onUse={setExpr} />
+      </Suspense>
       <input aria-label="Cron expression" className="mono" value={expr} onChange={(e) => setExpr(e.target.value)} />
       <ErrorText error={result.error} />
-      {result.value ? (
-        <>
-          <Notice kind="good">{result.value.text}</Notice>
-          <h3>Next runs</h3>
-          <ul className="list mono small">
-            {result.value.next.map((d) => (
-              <li key={d.getTime()}>
-                {d.toLocaleString(undefined, {
-                  weekday: "short",
-                  year: "numeric",
-                  month: "short",
-                  day: "numeric",
-                  hour: "2-digit",
-                  minute: "2-digit",
-                })}
-              </li>
-            ))}
-          </ul>
-        </>
-      ) : null}
+      {result.value ? <CronResult value={result.value} /> : null}
     </Section>
+  );
+}
+
+/** devkit's reading of a cron expression: the plain-English sentence and the next runs. */
+export function CronResult({ value }: { value: CronExplanation }) {
+  return (
+    <>
+      <Notice kind="good">{value.text}</Notice>
+      <h3>Next runs</h3>
+      <ul className="list mono small">
+        {value.next.map((d) => (
+          <li key={d.getTime()}>
+            {d.toLocaleString(undefined, {
+              weekday: "short",
+              year: "numeric",
+              month: "short",
+              day: "numeric",
+              hour: "2-digit",
+              minute: "2-digit",
+            })}
+          </li>
+        ))}
+      </ul>
+    </>
   );
 }
 
