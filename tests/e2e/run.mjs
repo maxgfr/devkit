@@ -90,7 +90,13 @@ try {
   const sessionRules = () => sw.evaluate(() => chrome.declarativeNetRequest.getSessionRules());
   let t;
 
-  check("panel follows the pinned tab", (await panel.locator(".tabline .host").innerText()).includes("127.0.0.1"));
+  // The panel renders the host once it has read the tab: wait for it rather than reading the first paint.
+  const pinnedHost = await panel
+    .locator(".tabline .host", { hasText: "127.0.0.1" })
+    .waitFor({ timeout: 10_000 })
+    .then(() => true)
+    .catch(() => false);
+  check("panel follows the pinned tab", pinnedHost);
 
   // Inspect
   await open("Inspect", "Overview");
