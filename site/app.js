@@ -146,9 +146,9 @@ const TOUR = {
   ai: {
     shot: "panel-ai",
     alt: "devkit AI tab: a structured data review by Claude.",
-    lede: "Analyses and chat with the model you choose, fed with the data the other tabs collect, plus a bug report your coding agent can act on.",
+    lede: "Analyses and chat with the model you choose, fed with the data the other tabs collect, plus a bug report your coding agent can act on. The same model answers in the data page viewer, the DevTools panel and Utils.",
   },
-  utils: { shot: "panel-utils", alt: "devkit Utils tab: JSON converted to TypeScript types.", lede: "The small converters you otherwise paste into random websites, offline and private." },
+  utils: { shot: "panel-utils", alt: "devkit Utils tab: JSON converted to TypeScript types.", lede: "The small converters you otherwise paste into random websites, offline and private. Data pages open formatted, to query, tabulate, type and diff. And when you would rather describe it: a regex, a cron line or a CSP written by your model, checked by devkit before you use it." },
 };
 
 const tabs = [...document.querySelectorAll('[role="tab"]')];

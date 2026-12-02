@@ -61,7 +61,7 @@ SECURITY
 • Source maps anyone can download, and an opt-in check of your own site for exposed .git, .env and similar files
 • Third parties: requests and bytes per site, scripts without subresource integrity, mixed content, iframes without sandbox
 • Vulnerable libraries: outdated jQuery, AngularJS, Bootstrap, Lodash, Moment and more, with their CVEs, the version to upgrade to and end-of-life notes, from a bundled Retire.js database (nothing is sent anywhere)
-• CSP analyzer, directive by directive, and a starter policy built from what the page loads
+• CSP analyzer, directive by directive, and a starter policy built from what the page loads, which your model can turn into a full policy (CSP writer)
 
 PAGE
 • Element picker for coding agents: click an element of the page and copy, as Markdown, its React, Vue, Svelte or Angular component stack with file and line (dev builds), props, a unique selector, a Playwright locator, trimmed HTML, the computed styles that matter and your note on what is wrong; plus a cropped screenshot of the element
@@ -81,13 +81,20 @@ AI, WITH YOUR OWN MODEL
 • A fix plan for the whole page, summaries, SEO and security reviews, structured data reviews, error explanations, generated Playwright tests, and a chat about the page
 • Fed with what the inspectors found, so answers cite the page's actual data
 • Works with any provider of the llm-models catalog (OpenAI, Anthropic, Google, Mistral and more) or a local server (Ollama, LM Studio, Jan)
+• Also in the data page viewer, the DevTools panel and the utilities (below): explain a JSON document or turn a question into a query, explain a request or its error, write a typed client, a mock or a Playwright assertion, write a regex or a cron expression, explain a JWT or response headers, write a CSP
+• Keys, tokens and cookie values are masked before anything is sent, personal data too in data documents, JWTs and headers; a JWT's signature is never sent
 • Your key stays in your browser, encrypted. Token counts and a cost estimate are shown for every answer
 
+DATA PAGES
+• JSON, XML / RSS / Atom, CSV / TSV, YAML and JSON Lines pages open formatted: a collapsible tree or a sortable table, filter, copy paths, raw view, download (on by default, off in the options)
+• Query a JSON document with JSONPath or jq, see arrays of objects as a table, infer TypeScript, Zod or JSON Schema, diff it against pasted JSON or another URL
+• Ask AI in a drawer beside the document: explain its structure, write types or schemas, chat, or turn a question into a query that runs in the viewer. The drawer is an extension frame the page cannot read; the model gets a trimmed sample with keys, tokens and personal data masked
+
 UTILITIES
-JSON formatter and JSON → TypeScript, JWT decoder, Base64 / URL / HTML entities, hashes and SRI, UUID v4/v7, timestamps, regex tester, text diff, color converter, cron explainer, URL params editor, QR code.
+JSON formatter and JSON → TypeScript, Zod and JSON Schema, JWT decoder with algorithm and lifetime checks, Base64 / URL / HTML entities, hashes and SRI, UUID v4/v7, timestamps, regex tester, text diff, color converter, cron explainer, URL params editor, QR code. With your model: a regex from a description and a cron expression from a sentence (both checked by devkit before use), a JWT explained (never its signature), response headers explained (secrets masked), a Content-Security-Policy written from the page's origins with a Report-Only rollout.
 
 DEVTOOLS PANEL
-Copy any request as cURL, fetch, HTTPie or Python; export HAR.
+Copy any request as cURL, fetch, HTTPie or Python; export HAR. A GraphQL view lists every operation with its query, variables, response and errors. Ask AI about a request or an operation: explain it or its error, a typed client, a mock, a Playwright assertion, with credentials and tokens masked. Copy TypeScript types of a JSON response and save a response as a mock, no model needed.
 
 No account, no server, no tracking. Access to all sites is asked at install, so JSON, XML, CSV and YAML pages open formatted and the tools can read the page you are on; the other permissions are asked only when a tool needs them.
 Source: https://github.com/maxgfr/devkit
@@ -114,11 +121,11 @@ devkit is a toolbox for web developers to inspect, debug and test the web page o
 | contentSettings (optional) | The "JavaScript off for this site" toggle. |
 | webRequest (optional) | Redirect path, only after the developer turns it on: reads the status, Location and response headers of the tab's top-level requests to show each redirect hop (301, 302, 307, 308) and of the URL they choose to trace. Read-only: nothing is blocked or changed, and the chains stay in session storage on the device. |
 | webNavigation (optional) | Redirect path: tells a server redirect from a client one (meta refresh or JavaScript) by reading the transition qualifiers of the tab's top-level navigations. Read-only, kept on the device. |
-| Host permissions (all sites, at install) | Formats data pages: a small content script runs on every page, checks only whether the tab holds a JSON, XML / RSS / Atom, CSV / TSV, YAML or JSON Lines document, and only then shows devkit's viewer (on by default, turned off in the options; nothing is read on other pages and nothing is sent anywhere). The same access lets the panel follow the developer across tabs, fetch the page's headers, robots.txt and sitemap, its own scripts and source maps (secrets, source map and vulnerable library checks), check its links, capture console errors from page load once the developer turns that on, show environment ribbons, apply the developer's request rules, record redirect chains, crawl the pages of the site the developer chooses, and show the Dependencies box on GitHub / GitLab repositories once turned on. |
+| Host permissions (all sites, at install) | Formats data pages: a small content script runs on every page, checks only whether the tab holds a JSON, XML / RSS / Atom, CSV / TSV, YAML or JSON Lines document, and only then shows devkit's viewer (on by default, turned off in the options; nothing is read on other pages). The viewer sends nothing anywhere unless the developer clicks its Ask AI (the document, trimmed and masked, goes to the AI provider they configured) or fetches a URL to compare with (requested without cookies). The same access lets the panel follow the developer across tabs, fetch the page's headers, robots.txt and sitemap, its own scripts and source maps (secrets, source map and vulnerable library checks), check its links, capture console errors from page load once the developer turns that on, show environment ribbons, apply the developer's request rules, record redirect chains, crawl the pages of the site the developer chooses, and show the Dependencies box on GitHub / GitLab repositories once turned on. |
 
 **Remote code**: No, I am not using remote code. All JavaScript is bundled in the package.
 
-**Data usage**: tick **Website content** (page text, metadata and errors are sent to the AI provider the user configured, only when they run an AI action), **User activity** (the bug report's recorded steps, clicks and keys pressed in the page, stay on the device unless the user sends the report to their AI provider) and **Authentication information** (the user's own AI provider key, stored encrypted on the device and sent only to that provider). Then certify the three statements: data is not sold, not used for unrelated purposes, not used for creditworthiness.
+**Data usage**: tick **Website content** (page text, metadata and errors, a data document open in the viewer, a request captured in the DevTools panel, or headers the user pastes, are sent to the AI provider the user configured, only when they run an AI action, with keys and tokens masked), **User activity** (the bug report's recorded steps, clicks and keys pressed in the page, stay on the device unless the user sends the report to their AI provider) and **Authentication information** (the user's own AI provider key, stored encrypted on the device and sent only to that provider). Then certify the three statements: data is not sold, not used for unrelated purposes, not used for creditworthiness.
 
 **Privacy policy URL**: https://maxgfr.github.io/devkit/privacy.html
 

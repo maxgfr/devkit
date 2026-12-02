@@ -679,6 +679,21 @@ const server = http.createServer((req, res) => {
           `Here is the query:\n\n\`\`\`jsonpath\n$.items[*].name\n\`\`\`\n\nIt returns the name of every item. Data framed as untrusted: ${framed}. Raw secret sent: ${leaked}. E-mail sent: ${email}.`,
         );
       }
+      // Utils › Regex, "Describe what to match": a regex block the tester can use.
+      if (content.includes("Write one JavaScript regular expression"))
+        return sse(res, "```regex\n/(?<from>\\d+)-(?<to>\\d+)/g\n```\n\n- `from` and `to`: the numbers on each side of the dash.");
+      // Utils › Cron, "Describe the schedule": a cron block devkit explains.
+      if (content.includes("into one standard Unix cron expression"))
+        return sse(res, "```cron\n30 9 * * 1-5\n```\n\nAt 09:30 on weekdays. Cron uses the server's time zone.");
+      // Utils › CSP writer: a csp block devkit parses and checks.
+      if (content.includes("Write a Content-Security-Policy to enforce on this page"))
+        return sse(
+          res,
+          "```csp\ndefault-src 'self'; script-src 'self' 'strict-dynamic'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'\n```\n\nShip it as Report-Only first.",
+        );
+      // Utils › JWT, "Explain this token": says which subject it read (the signature is checked from /ai-last-context).
+      if (content.includes("Explain this JSON Web Token"))
+        return sse(res, `FAKE-MODEL JWT answer. Subject seen: ${/"sub": "([^"]*)"/.exec(content)?.[1] ?? "none"}.`);
       sse(
         res,
         `FAKE-MODEL answer. Title seen: ${title}. Page text included: ${hasText}. Picked element: ${element}. Axe rules seen: ${axe}. Bug report included: ${report}. Secrets section: ${secrets}. Raw secret sent: ${leaked}. First CVE: ${cve}. Headings section: ${headings}. Section text sent: ${sectionText}. Heading in focus: ${focus}. Context length: ${content.length} chars.`,
