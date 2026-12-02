@@ -89,7 +89,7 @@ JSON formatter and JSON → TypeScript, JWT decoder, Base64 / URL / HTML entitie
 DEVTOOLS PANEL
 Copy any request as cURL, fetch, HTTPie or Python; export HAR.
 
-No account, no server, no tracking. Optional permissions are asked only when a tool needs them.
+No account, no server, no tracking. Access to all sites is asked at install, so JSON, XML, CSV and YAML pages open formatted and the tools can read the page you are on; the other permissions are asked only when a tool needs them.
 Source: https://github.com/maxgfr/devkit
 ```
 
@@ -114,7 +114,7 @@ devkit is a toolbox for web developers to inspect, debug and test the web page o
 | contentSettings (optional) | The "JavaScript off for this site" toggle. |
 | webRequest (optional) | Redirect path, only after the developer turns it on: reads the status, Location and response headers of the tab's top-level requests to show each redirect hop (301, 302, 307, 308) and of the URL they choose to trace. Read-only: nothing is blocked or changed, and the chains stay in session storage on the device. |
 | webNavigation (optional) | Redirect path: tells a server redirect from a client one (meta refresh or JavaScript) by reading the transition qualifiers of the tab's top-level navigations. Read-only, kept on the device. |
-| Host permissions (optional, all sites) | Asked on first use: lets the panel follow the developer across tabs, fetch the page's headers, robots.txt and sitemap, its own scripts and source maps (secrets, source map and vulnerable library checks), check its links, capture console errors from page load, show environment ribbons, format JSON, XML, CSV and YAML pages when the developer turns that on, record redirect chains, and crawl the pages of the site the developer chooses. |
+| Host permissions (all sites, at install) | Formats data pages: a small content script runs on every page, checks only whether the tab holds a JSON, XML / RSS / Atom, CSV / TSV, YAML or JSON Lines document, and only then shows devkit's viewer (on by default, turned off in the options; nothing is read on other pages and nothing is sent anywhere). The same access lets the panel follow the developer across tabs, fetch the page's headers, robots.txt and sitemap, its own scripts and source maps (secrets, source map and vulnerable library checks), check its links, capture console errors from page load once the developer turns that on, show environment ribbons, apply the developer's request rules, record redirect chains, crawl the pages of the site the developer chooses, and show the Dependencies box on GitHub / GitLab repositories once turned on. |
 
 **Remote code**: No, I am not using remote code. All JavaScript is bundled in the package.
 

@@ -2389,7 +2389,7 @@ try {
     await site.goto(`${base}/`);
   }
 
-  // JSON page viewer, on demand: the palette action formats the pinned tab.
+  // Data page viewer: on by default. The static gate content script formats data pages with no setup.
   const jsonTab = await context.newPage();
   const tabOf = (u) => sw.evaluate(async (url) => (await chrome.tabs.query({ url }))[0]?.id, u);
   const viewer = (p) => p.locator("#devkit-json-viewer");
@@ -2408,11 +2408,75 @@ try {
     await pal.close().catch(() => undefined);
     return { items, toast: toastText };
   };
-  await jsonTab.goto(`${base}/api/posts/1`);
+  const openPost = async () => {
+    await jsonTab.goto(`${base}/api/posts/1`);
+    await viewer(jsonTab)
+      .locator(".node[data-path='$.author']")
+      .waitFor({ timeout: 4000 })
+      .catch(() => undefined);
+  };
+  const isFormatted = async () =>
+    (await viewer(jsonTab).locator(".node[data-path='$.author.name'] .s").count()) === 1 &&
+    (await jsonTab.locator("pre").first().isHidden());
+  await openPost();
+  check("json viewer: JSON pages open formatted with no setup", await isFormatted());
+  const registered = await sw.evaluate(async () => (await chrome.scripting.getRegisteredContentScripts()).map((s) => s.id));
   check(
-    "json viewer: off by default, the page stays as Chrome shows it",
+    "json viewer: the gate is a static content script, not registered at runtime",
+    !registered.includes("devkit-json-viewer"),
+    registered.join(", "),
+  );
+  await jsonTab.goto(`${base}/api/broken`);
+  const brokenBanner = await viewer(jsonTab)
+    .locator(".banner.error")
+    .innerText({ timeout: 4000 })
+    .catch(() => "");
+  check(
+    "json viewer: invalid JSON shows the raw text and where it breaks",
+    brokenBanner.startsWith("Invalid JSON at line 3, column 8") && (await viewer(jsonTab).locator(".raw").innerText()).includes('"b": }'),
+    brokenBanner,
+  );
+  await jsonTab.goto(`${base}/`);
+  await jsonTab.waitForTimeout(500);
+  check("json viewer: HTML pages are left alone", (await viewer(jsonTab).count()) === 0);
+
+  // ---- Data page viewer: XML, RSS, CSV, YAML and JSON Lines (issue #27), with Options › Data page viewer on ----
+  await checkDataFormats(jsonTab, viewer, runFormat, tabOf);
+  // ---- end of the data page viewer block ----
+
+  // Options
+  const options = await context.newPage();
+  options.on("pageerror", (e) => extErrors.push(`options pageerror: ${e.message}`));
+  await options.goto(`chrome-extension://${id}/options.html`);
+  await options.waitForTimeout(800);
+  const ot = await options.locator("body").innerText();
+  check(
+    "options page renders settings and permissions",
+    ot.includes("AI settings") && ot.includes("Permissions") && ot.includes("Error capture"),
+  );
+
+  // Options › Data page viewer: a stored flag the background reads before injecting the viewer.
+  const jsonSection = options.locator("section", { hasText: "Format data pages" }).last();
+  check(
+    "json viewer: Options shows Format data pages on by default",
+    (await jsonSection.innerText()).includes("Format data pages (JSON, XML, CSV, YAML): On"),
+  );
+  await jsonSection.getByRole("button", { name: "Turn off" }).click();
+  await options.waitForTimeout(400);
+  const storedOff = await sw.evaluate(async () => (await chrome.storage.local.get("dataViewerAuto")).dataViewerAuto);
+  check(
+    "json viewer: Options turns it off",
+    storedOff === false && (await jsonSection.innerText()).includes("Format data pages (JSON, XML, CSV, YAML): Off"),
+    String(storedOff),
+  );
+  await jsonTab.goto(`${base}/api/posts/1`);
+  await jsonTab.waitForTimeout(1000);
+  check(
+    "json viewer: turned off, the page stays as Chrome shows it",
     (await viewer(jsonTab).count()) === 0 && (await jsonTab.locator("pre").count()) === 1,
   );
+
+  // On demand: the palette action formats the pinned tab, with the automatic viewer off.
   let fmt = await runFormat(await tabOf(`${base}/api/posts/1`));
   check(
     "palette finds Format this data page",
@@ -2461,57 +2525,11 @@ try {
     fmt.toast,
   );
 
-  // Options
-  const options = await context.newPage();
-  options.on("pageerror", (e) => extErrors.push(`options pageerror: ${e.message}`));
-  await options.goto(`chrome-extension://${id}/options.html`);
-  await options.waitForTimeout(800);
-  const ot = await options.locator("body").innerText();
-  check(
-    "options page renders settings and permissions",
-    ot.includes("AI settings") && ot.includes("Permissions") && ot.includes("Error capture"),
-  );
-
-  // JSON page viewer, automatic: the Options toggle registers the content script.
-  const jsonSection = options.locator("section", { hasText: "Format data pages" }).last();
+  // Back on: data pages open formatted again.
   await jsonSection.getByRole("button", { name: "Turn on" }).click();
   await options.waitForTimeout(400);
-  const registered = await sw.evaluate(async () => (await chrome.scripting.getRegisteredContentScripts()).map((s) => s.id));
-  check(
-    "json viewer: Options turns on Format data pages",
-    registered.includes("devkit-json-viewer") && (await jsonSection.innerText()).includes("Format data pages (JSON, XML, CSV, YAML): On"),
-    registered.join(", "),
-  );
-  await jsonTab.goto(`${base}/api/posts/1`);
-  await viewer(jsonTab)
-    .locator(".node[data-path='$.author']")
-    .waitFor({ timeout: 4000 })
-    .catch(() => undefined);
-  check(
-    "json viewer: JSON pages open formatted",
-    (await viewer(jsonTab).locator(".node[data-path='$.author.name'] .s").count()) === 1 &&
-      (await jsonTab.locator("pre").first().isHidden()),
-  );
-  await jsonTab.goto(`${base}/api/broken`);
-  const brokenBanner = await viewer(jsonTab)
-    .locator(".banner.error")
-    .innerText({ timeout: 4000 })
-    .catch(() => "");
-  check(
-    "json viewer: invalid JSON shows the raw text and where it breaks",
-    brokenBanner.startsWith("Invalid JSON at line 3, column 8") && (await viewer(jsonTab).locator(".raw").innerText()).includes('"b": }'),
-    brokenBanner,
-  );
-  await jsonTab.goto(`${base}/`);
-  check("json viewer: HTML pages are left alone", (await viewer(jsonTab).count()) === 0);
-
-  // ---- Data page viewer: XML, RSS, CSV, YAML and JSON Lines (issue #27), with Options › Data page viewer on ----
-  await checkDataFormats(jsonTab, viewer, runFormat, tabOf);
-  // ---- end of the data page viewer block ----
-  await jsonSection.getByRole("button", { name: "Turn off" }).click();
-  await options.waitForTimeout(400);
-  const afterOff = await sw.evaluate(async () => (await chrome.scripting.getRegisteredContentScripts()).map((s) => s.id));
-  check("json viewer: Options turns it off", !afterOff.includes("devkit-json-viewer"), afterOff.join(", "));
+  await openPost();
+  check("json viewer: Options turns it back on", await isFormatted());
   await jsonTab.close();
 
   // Consent check (#25): what the fixture sets before any interaction, then after Accept, the report, the current state.
@@ -2955,7 +2973,7 @@ try {
   check("no errors in extension pages", extErrors.length === 0, extErrors.slice(0, 5).join(" | "));
 
   /**
-   * The data page viewer on each format, while the Options toggle is on (the gate script asks the
+   * The data page viewer on each format, on by default (the gate script asks the
    * background to inject the viewer), plus the palette action on XML served as text/plain.
    */
   async function checkDataFormats(page, viewer, runFormat, tabOf) {

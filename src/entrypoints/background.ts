@@ -1,7 +1,9 @@
 import { browser } from "wxt/browser";
 import { actionContext, findAction, NO_CACHE_RULE_BASE } from "../lib/actions";
 import { DATA_VIEWER_FILE, DATA_VIEWER_MESSAGE } from "../lib/data-viewer";
+import { dataViewerAuto } from "../lib/data-viewer-settings";
 import { loadEnvs, matchEnv, showRibbon } from "../lib/envs";
+import { JSON_VIEWER_SCRIPT_IDS } from "../lib/json-viewer";
 import { installMockSession } from "../lib/mock-session";
 import { hasPermission } from "../lib/permissions";
 import { PENDING_ROUTE_KEY, type Route } from "../lib/panels";
@@ -59,11 +61,21 @@ async function markEnv(tabId: number, url: string | undefined) {
     .catch(() => undefined);
 }
 
+/**
+ * Earlier versions registered the data page viewer's gate at runtime, from Options. It is a static content
+ * script now: drop the old registration, or data pages would ask for the viewer twice.
+ */
+async function unregisterLegacyDataViewer() {
+  const legacy = await browser.scripting.getRegisteredContentScripts({ ids: JSON_VIEWER_SCRIPT_IDS });
+  if (legacy.length) await browser.scripting.unregisterContentScripts({ ids: legacy.map((s) => s.id) });
+}
+
 export default defineBackground(() => {
   installMockSession();
-  browser.runtime.onInstalled.addListener(() => {
+  browser.runtime.onInstalled.addListener(({ reason }) => {
     createMenus();
     browser.sidePanel.setPanelBehavior({ openPanelOnActionClick: false }).catch(() => undefined);
+    if (reason === "update") unregisterLegacyDataViewer().catch(() => undefined);
   });
   browser.runtime.onStartup.addListener(createMenus);
   registerRecorder();
@@ -109,11 +121,19 @@ export default defineBackground(() => {
     }
   });
 
-  // The data page viewer's always-on gate (json-viewer.content.ts) found a data document: inject the viewer itself.
+  // The data page viewer's gate (json-viewer.content.ts) found a data document: inject the viewer itself,
+  // unless Options › Data page viewer is off.
   browser.runtime.onMessage.addListener((message: { type?: string }, sender) => {
-    if (message?.type !== DATA_VIEWER_MESSAGE || sender.tab?.id === undefined) return;
-    browser.scripting
-      .executeScript({ target: { tabId: sender.tab.id, frameIds: [sender.frameId ?? 0] }, files: [`/${DATA_VIEWER_FILE}` as const] })
+    const tabId = sender.tab?.id;
+    if (message?.type !== DATA_VIEWER_MESSAGE || tabId === undefined) return;
+    dataViewerAuto()
+      .then((on) => {
+        if (!on) return;
+        return browser.scripting.executeScript({
+          target: { tabId, frameIds: [sender.frameId ?? 0] },
+          files: [`/${DATA_VIEWER_FILE}` as const],
+        });
+      })
       .catch(() => undefined);
   });
 

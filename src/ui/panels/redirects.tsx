@@ -31,7 +31,7 @@ import { useInPage, usePage } from "../page";
 export const REDIRECTS_NEED: PermissionNeed = { permissions: ["webRequest", "webNavigation"], origins: [ALL_SITES] };
 
 const WHY =
-  "A redirect happens before the page exists, so devkit has to watch the tab's requests: it asks for webRequest and webNavigation, and access to all sites since a chain can cross any of them. It only reads: nothing is blocked, changed or sent anywhere, and the last 5 navigations of each tab stay in session memory until the browser closes.";
+  "A redirect happens before the page exists, so devkit has to watch the tab's requests: it asks for webRequest and webNavigation, and uses its access to all sites since a chain can cross any of them. It only reads: nothing is blocked, changed or sent anywhere, and the last 5 navigations of each tab stay in session memory until the browser closes.";
 
 function useRedirectAccess() {
   const state = useAsync(() => hasPermission(REDIRECTS_NEED), []);

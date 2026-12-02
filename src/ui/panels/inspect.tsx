@@ -1203,7 +1203,7 @@ export function Errors() {
         ) : (
           <Notice kind="warn">
             <span className="grow small">
-              Errors are only seen from the moment devkit listens. Capture them on every page from the start (needs access to all sites):
+              Errors are only seen from the moment devkit listens. Capture them on every page from the start:
             </span>
             <Button
               size="small"

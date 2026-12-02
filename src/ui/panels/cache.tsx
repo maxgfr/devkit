@@ -338,7 +338,8 @@ export function Cookies() {
             </Button>
           </div>
           <p className="muted small" style={{ margin: 0 }}>
-            {exportScope}. Export all cookies asks for access to all sites: Chrome only returns the cookies of sites devkit can access.
+            {exportScope}. Export all cookies includes every site's cookies: Chrome returns those of the sites devkit can access, all of
+            them unless site access is limited in Chrome's settings.
           </p>
           <Notice kind="warn">
             <span className="small">cookies.txt holds session tokens: anyone with the file can sign in as you.</span>

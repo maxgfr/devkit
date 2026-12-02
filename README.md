@@ -48,7 +48,7 @@ Chrome 116 or later.
 | Page | **Element picker**: click an element, get its React / Vue / Svelte / Angular component stack with file:line (dev builds), props, a unique selector, a Playwright locator, trimmed HTML, the computed styles that matter and a cropped screenshot, then **Copy for agent** (Markdown for Claude Code, Cursor…) or ask your AI about it · **Measure distances**: hover for the box model (content, padding, border, margin with px values, size and font), click two elements for the gap between them, Alt for the distance to the parent, drag to measure an area; the panel keeps the last measurement with **Copy** (CSS values) and **Copy for agent** (expected value and a note) · **Assets**: every image, inline SVG, background image, video poster, favicon, manifest icon and social image, with thumbnails, intrinsic vs displayed size ("served 8× larger than displayed"), bytes by type, missing alt text and broken files; open, copy the URL or the SVG markup, download one or all as a zip · design mode · element outlines · disable CSS · block JavaScript per site · emulation (color scheme, reduced motion, contrast, print, CPU and network throttling, vision deficiencies) · responsive sizes · visible / full-page screenshots · form filler |
 | Network | Request rules (set/append/remove request or response headers, redirects with regex, block, CORS unblock) with import/export · **Mock API responses**: fake the body, status, headers or delay of matching fetch/XHR calls, or make them fail like a network error, on the tabs you turn it on for (Chrome debugger, keeps working with the panel closed), a live log of the tab's requests with a count on the panel, a mock from any logged request or from a URL's real response, JSON editor with validation, import/export · environments (local / staging / prod: same path on another env, red ribbon and badge on prod) · **Redirect path**: every hop of the tab's navigations like "Redirect Path": 301/302/303/307/308 server redirects, the browser's internal ones (HSTS), Refresh headers, meta refresh and JavaScript redirects joined into one chain, with status, Location, timing, IP and expandable response headers; findings for loops, chains over 2 redirects, HTTP→HTTPS upgrades and HTTPS→HTTP downgrades, 302/307 used for a canonical move (scheme, www, trailing slash: heuristic), client-side hops and a final 4xx/5xx; "Trace a URL" follows any URL from devkit (redirects, Refresh and meta refresh, up to 20, loops detected); Copy chain and Copy for agent |
 | AI | **Bug report for a coding agent** (no model needed): your description, an opt-in recorder that turns clicks, typing (values masked), Enter / Escape and navigations into numbered steps and a Playwright test, console errors, failed and slow requests (Resource Timing status), environment (browser, viewport, DPR, color scheme, language), Web Vitals, tech stack, the picked element, a storage summary and optional page text and DOM, as Markdown or JSON with keys and tokens redacted, plus a viewport screenshot to paste; one-click "Copy a bug report" in the palette · Fix plan for the whole page (every finding ranked, each with its fix) · Summarize · explain the stack · SEO audit · heading outline review, heading rewrite, headings vs their sections, missing sections · review/write JSON-LD · security headers review · performance advice · accessibility review · explain console errors · explain selected code · write a Playwright test · extract data as JSON · generate meta tags · UI critique from a screenshot (vision models) · free chat with chosen page data (landmarks, the dataLayer with personal data masked and agent readiness included) · model browser with prices and context windows |
-| Utils | JSON (format, tree, TypeScript types, paths) · **Data page viewer**: data documents opened in a tab, on every such page once turned on in the options, or on demand with "Format this data page" in the palette. JSON (API responses, `.json` files) as a collapsible, syntax-colored tree with item counts, clickable URLs, click a key to copy its path, filter on keys and values, Parsed / Raw, wrap, copy and download; **XML, RSS and Atom** as an element tree with attributes, text, CDATA and comments, click a tag to copy its XPath, and a feed summary (title, items with link and date) on top; **CSV / TSV** as a table with a sticky header, sort by column, row filter and count, the delimiter sniffed (`,` `;` tab `|`), the header row guessed (a heuristic, with a toggle) and a wrap toggle for wide cells; **YAML** as the same tree, read by devkit's own YAML subset reader (block and flow collections, typed scalars, quoted and block scalars, comments, anchors, aliases and `<<` merges, several documents; custom tags, `?` complex keys and `%TAG` are not supported and show the raw text with a message); **JSON Lines / NDJSON** as one tree per line, invalid lines flagged with their number. Invalid documents show where they break (line and column), very large ones (10 MB+) open raw until you ask, and XML pages styled with `<?xml-stylesheet?>` are left as they are. Chrome downloads `text/csv`, `application/yaml` and NDJSON responses instead of showing them, so those open formatted when served as text (raw GitHub files, `text/yaml`, `.csv` / `.jsonl` as `text/plain`) · JWT · Base64/URL/HTML/hex/unicode · SHA hashes, HMAC, SRI · UUID v4/v7, nanoid · timestamps · regex tester · text diff · colors · cron explainer · URL & query params (strip tracking) · QR code |
+| Utils | JSON (format, tree, TypeScript types, paths) · **Data page viewer**: data documents opened in a tab, on every such page (on by default, turned off in the options), or on demand with "Format this data page" in the palette. JSON (API responses, `.json` files) as a collapsible, syntax-colored tree with item counts, clickable URLs, click a key to copy its path, filter on keys and values, Parsed / Raw, wrap, copy and download; **XML, RSS and Atom** as an element tree with attributes, text, CDATA and comments, click a tag to copy its XPath, and a feed summary (title, items with link and date) on top; **CSV / TSV** as a table with a sticky header, sort by column, row filter and count, the delimiter sniffed (`,` `;` tab `|`), the header row guessed (a heuristic, with a toggle) and a wrap toggle for wide cells; **YAML** as the same tree, read by devkit's own YAML subset reader (block and flow collections, typed scalars, quoted and block scalars, comments, anchors, aliases and `<<` merges, several documents; custom tags, `?` complex keys and `%TAG` are not supported and show the raw text with a message); **JSON Lines / NDJSON** as one tree per line, invalid lines flagged with their number. Invalid documents show where they break (line and column), very large ones (10 MB+) open raw until you ask, and XML pages styled with `<?xml-stylesheet?>` are left as they are. Chrome downloads `text/csv`, `application/yaml` and NDJSON responses instead of showing them, so those open formatted when served as text (raw GitHub files, `text/yaml`, `.csv` / `.jsonl` as `text/plain`) · JWT · Base64/URL/HTML/hex/unicode · SHA hashes, HMAC, SRI · UUID v4/v7, nanoid · timestamps · regex tester · text diff · colors · cron explainer · URL & query params (strip tracking) · QR code |
 
 A **DevTools panel** ("devkit") lists the page's requests with copy as cURL / fetch / HTTPie /
 Python, response bodies as JSON trees and HAR export. Its **GraphQL** view lists every operation
@@ -98,28 +98,30 @@ run locally; the vocabulary is loaded only when the Structured data checks need 
 
 ## Permissions
 
-Asked at install: `activeTab`, `scripting`, `storage`, `sidePanel`, `contextMenus`, and
-`declarativeNetRequest` and `debugger` (Chrome does not allow these two to be optional).
-`browsingData`, `cookies`, `contentSettings` and host access ("this site" or "all sites") are
-optional: devkit asks the first time a tool needs them. The options page lists and revokes them.
-Formatting every data page automatically (Options › Data page viewer) needs access to all sites; the
-palette's "Format this data page" works on the current tab through `activeTab`, without it.
+Asked at install: access to all sites (`<all_urls>`), `activeTab`, `scripting`, `storage`, `sidePanel`,
+`contextMenus`, and `declarativeNetRequest` and `debugger` (Chrome does not allow these two to be optional).
 
-`browsingData`, `cookies`, `contentSettings`, `webRequest`, `webNavigation` and host access ("this site" or
-"all sites") are optional: devkit asks the first time a tool needs them. The options page lists and revokes them.
-Redirect path asks for `webRequest`, `webNavigation` and all sites together: a redirect happens before the
-page exists and can cross any site, so devkit watches the tab's top-level requests and navigations, read-only
-(nothing is blocked or changed), and a small content script reports each page's meta refresh to tell it from a
-JavaScript redirect. The last 5 chains of each tab stay in session storage, on the device, until the browser closes.
-Formatting every JSON page automatically (Options › JSON viewer) needs access to all sites; the
-palette's "Format this JSON page" works on the current tab through `activeTab`, without it.
-The Dependencies box on GitHub / GitLab pages (off by default, turned on in Options or Inspect › Repo
-dependencies) asks for `https://github.com/*` and `https://gitlab.com/*` only, not all sites. Package
-descriptions come from registries that allow any origin to read them, so they need no permission.
-The Consent check asks for `browsingData` and `cookies` the first time it clears and reads a site; Chrome lists
-third-party cookies to devkit only with access to all sites, so without it the check names first-party cookies only.
-The Site crawl asks for access to the site it crawls (and to each other host it is told to include), since the
-requests go from devkit rather than from the tab.
+Access to all sites is what lets data pages open formatted: a small content script runs on every page,
+checks whether the tab holds a data document (JSON, XML, RSS / Atom, CSV / TSV, YAML, JSON Lines; it reads
+nothing else and sends nothing anywhere) and, only then, asks devkit to show the viewer. Options › Data page
+viewer turns that off; the palette's "Format this data page" still formats the current tab on demand. The
+same access serves the tools that already needed it: the side panel reading the page as you switch tabs,
+request rules, environment ribbons, error capture, link checks, the Redirect path, the Site crawl (its
+requests go from devkit rather than from the tab), cookie export, and the Dependencies box on GitHub /
+GitLab pages. Error capture and the Dependencies box stay off until turned on in Options. Chrome's extension
+page (Options › Permissions › Manage site access) can still limit devkit to the sites you choose; the tools
+then ask for the site they need.
+
+`browsingData`, `cookies`, `contentSettings`, `webRequest` and `webNavigation` are optional: devkit asks the
+first time a tool needs them. The options page lists and revokes them.
+Redirect path asks for `webRequest` and `webNavigation`: a redirect happens before the page exists and can
+cross any site, so devkit watches the tab's top-level requests and navigations, read-only (nothing is blocked
+or changed), and a small content script reports each page's meta refresh to tell it from a JavaScript
+redirect. The last 5 chains of each tab stay in session storage, on the device, until the browser closes.
+Package descriptions in the Dependencies box come from registries that allow any origin to read them.
+The Consent check asks for `browsingData` and `cookies` the first time it clears and reads a site; Chrome
+lists third-party cookies to devkit only with access to all sites, so if that is limited the check names
+first-party cookies only.
 
 Field data (Inspect › Performance) calls Google's Chrome UX Report API from the extension page, which the
 API allows from any origin, so it needs no host permission. It is off until you save a CrUX API key in
@@ -130,9 +132,17 @@ addresses are never sent. Answers are cached for a day in session storage.
 ## Development
 
 ```bash
-pnpm check   # biome + tsc + vitest + build
-pnpm e2e     # after a build: loads the extension in Chromium and runs every tool against a local test site
+pnpm check        # biome + tsc + vitest + build + scan:build
+pnpm scan:build   # after a build: fails on code the Chrome Web Store reads as obfuscated or remote
+pnpm e2e          # after a build: loads the extension in Chromium and runs every tool against a local test site
 ```
+
+The build is not minified, so every file in the zip stays readable for the store's review.
+`scripts/scan-build.ts` reads `.output/chrome-mv3` and fails on `javascript:` URLs built from pieces,
+`ActiveXObject`, `document.write` of a script, obfuscator identifiers, long escape runs, `eval` of decoded
+text and code loaded from the network. `eval`, `new Function` and string timers that bundled libraries carry
+are counted against `scripts/scan-build.allow.json`, each with the reason it is there; CI runs the scan
+after every build and before a release is published.
 
 `src/lib` holds framework-free logic (analyzers, rules, utilities, AI context), tested in `tests/`.
 `src/lib/page` holds functions injected into pages: they must not use their enclosing scope.
@@ -141,13 +151,19 @@ palette, the side panel and the shortcuts.
 
 ## Third-party code
 
-devkit bundles [axe-core](https://github.com/dequelabs/axe-core) (© Deque Systems, [MPL-2.0](https://www.mozilla.org/MPL/2.0/)),
-unmodified, in `axe-audit.js`: it is injected only when an accessibility audit runs. Its source is on GitHub
-and npm. Other dependencies are listed in `package.json`.
+devkit bundles [axe-core](https://github.com/dequelabs/axe-core) 4.14.0 (© Deque Systems, [MPL-2.0](https://www.mozilla.org/MPL/2.0/))
+in `axe-audit.js`: it is injected only when an accessibility audit runs. It is patched:
+[`patches/axe-core@4.14.0.patch`](patches/axe-core@4.14.0.patch), applied by pnpm at install, removes the
+Internet Explorer fallbacks of the core-js `Object.create` polyfill that axe-core bundles (an `ActiveXObject`,
+a `javascript:` iframe and `document.write`), which never run in Chrome but read as obfuscated code once
+minified, and replaces `Function('return this')()` with `globalThis`. It ships unminified, so it stays
+readable. [`public/axe-core.LICENSE.txt`](public/axe-core.LICENSE.txt), shipped in the extension, carries
+the license, the changes and where to get the original source (GitHub and npm). Other dependencies are
+listed in `package.json`.
 
 ## Releases
 
-Releases are automatic. On every push to `main`, CI runs lint, types, unit tests, the build and the
+Releases are automatic. On every push to `main`, CI runs lint, types, unit tests, the build, the build scan and the
 end-to-end test, then `scripts/next-version.ts` reads the [Conventional Commits](https://www.conventionalcommits.org/)
 since the last `v*` tag:
 
@@ -158,7 +174,7 @@ since the last `v*` tag:
 | `feat!:`, `fix!:` or a `BREAKING CHANGE:` footer | major (minor before 1.0) |
 | only `docs:`, `ci:`, `chore:`, `test:`, `refactor:`, `style:` | none |
 
-A release builds the zip with that version, publishes it as a GitHub release with generated notes,
+A release builds the zip with that version, scans it again, publishes it as a GitHub release with generated notes,
 and, once the Chrome Web Store variables and secrets are set, uploads it to the store and submits it for review.
 The version lives in the git tags; `package.json` is not bumped. Store listing texts, images and
 the API setup are in [`store/`](store/README.md).
