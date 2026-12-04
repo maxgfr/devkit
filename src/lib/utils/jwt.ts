@@ -18,17 +18,22 @@ export function decodeJwt(token: string, now = Date.now()): DecodedJwt {
     .split(".");
   if (parts.length < 2) throw new Error("A JWT has three parts separated by dots");
   const parse = (part: string, what: string) => {
+    let value: unknown;
     try {
-      return JSON.parse(base64Decode(part)) as Record<string, unknown>;
+      value = JSON.parse(base64Decode(part));
     } catch {
       throw new Error(`The ${what} is not base64url JSON`);
     }
+    // Both parts are JSON objects: null, a string, a number or an array is not a JWT.
+    if (value === null || typeof value !== "object" || Array.isArray(value)) throw new Error(`The ${what} is not base64url JSON`);
+    return value as Record<string, unknown>;
   };
   const header = parse(parts[0]!, "header");
   const payload = parse(parts[1]!, "payload");
-  const claims = TIME_CLAIMS.filter((c) => typeof payload[c] === "number").map((c) => {
+  // A claim too large (or too small) for a Date is skipped: toISOString would throw on it.
+  const claims = TIME_CLAIMS.filter((c) => typeof payload[c] === "number").flatMap((c) => {
     const date = new Date((payload[c] as number) * 1000);
-    return { name: c, value: `${date.toISOString()} (${relative(date.getTime() - now)})` };
+    return Number.isNaN(date.getTime()) ? [] : [{ name: c, value: `${date.toISOString()} (${relative(date.getTime() - now)})` }];
   });
   const exp = typeof payload.exp === "number" ? payload.exp * 1000 : null;
   return { header, payload, signature: parts[2] ?? "", claims, expired: exp === null ? null : exp < now };

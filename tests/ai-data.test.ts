@@ -85,6 +85,37 @@ describe("renderDataContext", () => {
     expect(ctx.text).toContain("masked by devkit");
   });
 
+  it("masks a long JWT before cutting strings, so its header and payload are not sent", () => {
+    const b64url = (v: unknown) => Buffer.from(JSON.stringify(v)).toString("base64url");
+    const claims = { sub: "1234567890", email: "ada.lovelace@example.com", roles: ["admin", "billing", "support"], scope: "x".repeat(150) };
+    const jwt = `${b64url({ alg: "RS256", typ: "JWT", kid: "key-2026" })}.${b64url(claims)}.${"c2ln".repeat(30)}`;
+    expect(jwt.length).toBeGreaterThan(200);
+    const [header, payload] = jwt.split(".") as [string, string];
+    const json = renderDataContext(jsonDoc({ session: { note: jwt }, items: [{ id: 1, idToken: jwt, ref: jwt }] }), 60_000);
+    const tight = renderDataContext(jsonDoc({ items: Array.from({ length: 50 }, () => ({ ref: jwt, body: "y".repeat(3000) })) }), 3000);
+    const csv = renderDataContext(
+      { url: "https://x.test/a.csv", format: "csv", contentType: "text/csv", text: `id,note\n1,${"z".repeat(560)} ${jwt}\n` },
+      60_000,
+    );
+    for (const ctx of [json, tight, csv]) {
+      expect(ctx.text).not.toContain(header.slice(0, 30));
+      expect(ctx.text).not.toContain(payload.slice(0, 30));
+    }
+    expect(json.masked).toBe(true);
+  });
+
+  it("does not send the start of a token cut at the end of an XML or text sample", () => {
+    const b64url = (v: unknown) => Buffer.from(JSON.stringify(v)).toString("base64url");
+    const jwt = `${b64url({ alg: "HS256", typ: "JWT" })}.${b64url({ sub: "1", email: "ada.lovelace@example.com" })}.${"c2ln".repeat(10)}`;
+    const [, payload] = jwt.split(".") as [string, string];
+    // The token starts 60 characters before the 8 KB cut: its header and the start of its payload fit.
+    const text = `<root>${"x".repeat(8192 - 60 - 12)}<note>${jwt}</note></root>`;
+    expect(text.indexOf(payload) + 12).toBeLessThan(8192);
+    expect(text.indexOf(jwt) + jwt.length).toBeGreaterThan(8192);
+    const ctx = renderDataContext({ url: "https://x.test/a.xml", format: "xml", contentType: "application/xml", text }, 60_000);
+    expect(ctx.text).not.toContain(payload.slice(0, 12));
+  });
+
   it("masks credentials in the URL's query", () => {
     const ctx = renderDataContext(jsonDoc({ a: 1 }, "https://api.example.com/x.json?api_key=abcd1234efgh"), 60_000);
     expect(ctx.text).not.toContain("abcd1234efgh");

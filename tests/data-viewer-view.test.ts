@@ -485,6 +485,102 @@ describe("data viewer: tools", () => {
     expect(fetchText).toHaveBeenCalledWith("https://api.test/other");
   });
 
+  it("never lets an older fetch overwrite a newer fetch or a pasted comparison", async () => {
+    const pending = new Map<string, { resolve: (text: string) => void; reject: (e: Error) => void }>();
+    const fetchText = vi.fn(
+      (target: string) =>
+        new Promise<string>((resolve, reject) => {
+          pending.set(target, { resolve, reject });
+        }),
+    );
+    mountWith(DATA, { fetchText });
+    tool("Diff")!.click();
+    const url = $("input.url") as HTMLInputElement;
+    const fetchBtn = inPanel(".tool-panel", "Fetch");
+    const settle = () => new Promise((r) => setTimeout(r, 0));
+    // A slow fetch, then a newer one started with Enter while the first is in flight.
+    url.value = "https://api.test/slow";
+    fetchBtn.click();
+    expect(fetchBtn.disabled).toBe(true);
+    url.value = "https://api.test/fast";
+    url.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
+    expect(fetchText).toHaveBeenCalledTimes(2);
+    pending.get("https://api.test/fast")!.resolve('{"items": []}');
+    await vi.waitFor(() => expect($$(".changes li")).toHaveLength(3));
+    expect(fetchBtn.disabled).toBe(false);
+    pending.get("https://api.test/slow")!.resolve(DATA);
+    await settle();
+    expect($$(".changes li")).toHaveLength(3);
+    expect(($("textarea.paste") as HTMLTextAreaElement).value).toBe('{"items": []}');
+    // A fetch in flight, then pasted JSON compared: the fetch, done or failed, is ignored.
+    url.value = "https://api.test/late";
+    fetchBtn.click();
+    ($("textarea.paste") as HTMLTextAreaElement).value = "{}";
+    inPanel(".tool-panel", "Compare").click();
+    expect($$(".changes li")).toHaveLength(1);
+    expect(fetchBtn.disabled).toBe(false);
+    pending.get("https://api.test/late")!.resolve('{"items": []}');
+    await settle();
+    expect($$(".changes li")).toHaveLength(1);
+    expect(($("textarea.paste") as HTMLTextAreaElement).value).toBe("{}");
+    url.value = "https://api.test/broken";
+    fetchBtn.click();
+    inPanel(".tool-panel", "Compare").click();
+    pending.get("https://api.test/broken")!.reject(new Error("Network down"));
+    await settle();
+    expect($$(".changes li")).toHaveLength(1);
+    expect($(".diff-out .err")).toBeNull();
+  });
+
+  it("says when a query stopped early because it was too expensive", () => {
+    let api: ViewerApi | undefined;
+    mountWith(JSON.stringify(new Array(3000).fill(0)), {
+      onApi: (a) => {
+        api = a;
+      },
+    });
+    tool("Query")!.click();
+    query("$[?$[?@ == -1]]");
+    expect($(".querybar .meta")!.textContent).toBe("0 results (stopped early: the query was too expensive)");
+    expect(api!.applyQuery("$[?$[?@ == -1]]")).toEqual({ ok: true, count: 0, truncated: true });
+    expect(applyFromDrawer(api!, "$[?$[?@ == -1]]")).toEqual({ ok: true, count: 0, truncated: true });
+    query("$[0]");
+    expect($(".querybar .meta")!.textContent).toBe("1 result");
+  });
+
+  it("copies paths relative to a computed result (slices, map), never a wrong absolute path", async () => {
+    mountWith(JSON.stringify({ items: [{ name: "a" }, { name: "b" }, { name: "c" }] }));
+    tool("Query")!.click();
+    const writeText = clipboard();
+    query(".items[1:3]");
+    expect(node("$[0]")!.querySelector(".key")!.textContent).toBe("computed from $.items");
+    (node("$[0][0]")!.querySelector(".key") as HTMLButtonElement).click();
+    await vi.waitFor(() => expect(writeText).toHaveBeenLastCalledWith("$[0]"));
+    expect(writeText).not.toHaveBeenCalledWith("$.items[0]");
+    query(".items | map(.name)");
+    (node("$[0][1]")!.querySelector(".key") as HTMLButtonElement).click();
+    await vi.waitFor(() => expect(writeText).toHaveBeenLastCalledWith("$[1]"));
+    query(".items[1:3] | .[0] | .name");
+    (node("$[0]")!.querySelector(".key") as HTMLButtonElement).click();
+    await vi.waitFor(() => expect(writeText).toHaveBeenLastCalledWith("$"));
+    // A real location still copies its absolute path.
+    query(".items[] | .name");
+    (node("$[1]")!.querySelector(".key") as HTMLButtonElement).click();
+    await vi.waitFor(() => expect(writeText).toHaveBeenLastCalledWith("$.items[1].name"));
+  });
+
+  it("clears the filter with Escape without closing the AI drawer", () => {
+    mountWith(DATA, { aiFrameUrl: "chrome-extension://id/data-ai.html" });
+    tool("Ask AI")!.click();
+    const input = $("input[type=search]") as HTMLInputElement;
+    input.value = "mug";
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, composed: true, cancelable: true }));
+    expect(input.value).toBe("");
+    expect($(".ai-drawer")).not.toBeNull();
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, composed: true, cancelable: true }));
+    expect($(".ai-drawer")).toBeNull();
+  });
+
   it("ignores scripted clicks and key presses on Fetch and Ask AI (the page can reach the open shadow root)", async () => {
     const fetchText = vi.fn(async (_url: string) => '{"items": []}');
     const onAskAi = vi.fn();

@@ -88,7 +88,14 @@ function isLocalV6(h: number[]): boolean {
 }
 
 /**
- * Whether a host is on the local machine or network: localhost and *.localhost, loopback, private,
+ * Name suffixes reserved for, or conventionally used on, local networks (mDNS, home routers, cloud
+ * metadata endpoints such as `metadata.google.internal`). None is a public top-level domain.
+ */
+const LOCAL_SUFFIXES = [".local", ".internal", ".home.arpa", ".lan", ".intranet", ".localdomain", ".corp", ".home"];
+
+/**
+ * Whether a host is on the local machine or network: localhost and *.localhost, single-label names
+ * and local-only suffixes (`.local`, `.internal`, `.home.arpa`, `.lan`…), loopback, private,
  * carrier-grade NAT, link-local and other special IPv4 ranges, and their IPv6 counterparts
  * (IPv4-mapped addresses included). Decimal, octal and hex IPv4 forms (`2130706433`, `0177.0.0.1`)
  * are read as the URL parser reads them.
@@ -109,7 +116,9 @@ export function isLocalNetworkHost(host: string): boolean {
     return h ? isLocalV6(h) : true;
   }
   const v4 = v4Number(name);
-  return v4 !== null && isLocalV4(v4);
+  if (v4 !== null) return isLocalV4(v4);
+  // Names only a local resolver answers: single-label names (`intranet`, `router`) and local-only suffixes.
+  return !name.includes(".") || LOCAL_SUFFIXES.some((suffix) => name.endsWith(suffix));
 }
 
 /**
@@ -117,7 +126,9 @@ export function isLocalNetworkHost(host: string): boolean {
  * message), or null when the message claims another one or the sender has none.
  */
 export function verifiedPageOrigin(claimed: string | undefined, sender: { origin?: string; url?: string }): string | null {
-  let origin = sender.origin;
+  // A page sandboxed by its CSP (raw.githubusercontent.com does it) has an opaque origin, "null": its URL
+  // still tells where it is.
+  let origin = sender.origin === "null" ? undefined : sender.origin;
   if (!origin && sender.url) {
     try {
       origin = new URL(sender.url).origin;
@@ -173,16 +184,32 @@ export function isTextContentType(contentType: string | null): boolean {
   );
 }
 
-/** Reads a response body as UTF-8 text, failing past `max` bytes (by Content-Length, then while streaming). */
+/** A decoder for the charset the response declares; UTF-8 when it declares none, or one the browser does not know. */
+function decoderFor(contentType: string | null): TextDecoder {
+  const charset = /;\s*charset\s*=\s*"?([^";\s]+)/i.exec(contentType ?? "")?.[1];
+  if (charset) {
+    try {
+      return new TextDecoder(charset);
+    } catch {
+      // An unknown label: UTF-8.
+    }
+  }
+  return new TextDecoder();
+}
+
+/** Reads a response body as text in its declared charset, failing past `max` bytes (by Content-Length, then while streaming). */
 async function readCapped(res: Response, max: number): Promise<FetchTextResult> {
   const declared = Number(res.headers.get("content-length"));
-  if (Number.isFinite(declared) && declared > max) return { ok: false, error: `The response is larger than ${mb(max)}.` };
+  if (Number.isFinite(declared) && declared > max) {
+    await res.body?.cancel().catch(() => undefined);
+    return { ok: false, error: `The response is larger than ${mb(max)}.` };
+  }
+  const decoder = decoderFor(res.headers.get("content-type"));
   if (!res.body) {
-    const text = await res.text();
+    const text = decoder.decode(await res.arrayBuffer());
     return text.length > max ? { ok: false, error: `The response is larger than ${mb(max)}.` } : { ok: true, text };
   }
   const reader = res.body.getReader();
-  const decoder = new TextDecoder();
   let size = 0;
   let text = "";
   for (;;) {
@@ -233,9 +260,16 @@ async function fetchText(
       await res.body?.cancel().catch(() => undefined);
       return { ok: false, error: LOCAL_REFUSED };
     }
-    if (!res.ok) return { ok: false, error: `The server answered ${res.status}${res.statusText ? ` ${res.statusText}` : ""}.` };
+    // Answers not read are cancelled, so the rest of their body is not downloaded.
+    if (!res.ok) {
+      await res.body?.cancel().catch(() => undefined);
+      return { ok: false, error: `The server answered ${res.status}${res.statusText ? ` ${res.statusText}` : ""}.` };
+    }
     const type = res.headers.get("content-type");
-    if (!isTextContentType(type)) return { ok: false, error: `Not a text document (${type}).` };
+    if (!isTextContentType(type)) {
+      await res.body?.cancel().catch(() => undefined);
+      return { ok: false, error: `Not a text document (${type}).` };
+    }
     return await readCapped(res, MAX_FETCH_BYTES);
   } catch (error) {
     return { ok: false, error: describe(error) };

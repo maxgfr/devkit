@@ -8,6 +8,7 @@ import { explainCron } from "../utils/cron";
 import { decodeJwt, jwtChecks } from "../utils/jwt";
 import { extractFence } from "./answer";
 import { SYSTEM_PROMPT } from "./prompts";
+import { redactText } from "./redact";
 
 /** devkit's system prompt, with pasted input framed as untrusted like page data. */
 export const UTILS_SYSTEM_PROMPT = `${SYSTEM_PROMPT}
@@ -206,7 +207,8 @@ export function maskHeaderValue(name: string, value: string): string {
       .map((p) => (p.includes("=") ? `${p.slice(0, p.indexOf("=")).trim()}=•••` : "•••"))
       .join("; ");
   if (SECRET_HEADER.test(n)) return "•••";
-  return maskPii(value);
+  // Other headers carry tokens too: `Location: …#access_token=…`, `Link: <…?api_key=…>`.
+  return maskPii(redactText(value));
 }
 
 export const maskHeaders = (pairs: [string, string][]): [string, string][] => pairs.map(([k, v]) => [k, maskHeaderValue(k, v)]);

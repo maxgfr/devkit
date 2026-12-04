@@ -49,7 +49,8 @@ export interface DataSnapshot {
 }
 
 export type ContextReply = { ok: true; snapshot: DataSnapshot } | { ok: false; error: string };
-export type ApplyReply = { ok: true; count: number } | { ok: false; error: string };
+/** `truncated`: the query was too expensive and stopped early, so `count` is a lower bound. */
+export type ApplyReply = { ok: true; count: number; truncated?: true } | { ok: false; error: string };
 export type CloseReply = { ok: boolean; error?: string };
 
 const OPS: Record<DataAiRequest["type"], DataAiOp> = {

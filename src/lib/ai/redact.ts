@@ -15,8 +15,16 @@ const snake = (key: string) =>
     .replace(/[^A-Za-z0-9]+/g, "_")
     .toLowerCase();
 
+// A credential word followed by one of these describes the credential, it does not hold it:
+// `token_count`, `pass_rate`, `session_timeout`, `token_type`, `accessTokenExpiresAt`.
+const DESCRIPTOR_SUFFIX =
+  /_(count|type|rate|timeout|ttl|expires|expires_in|expires_at|expiry|expiration|length|size|limit|max|min|enabled|required|url|uri|name)$/;
+
 /** Whether a key names a credential (`password`, `accessToken`, `api_key`, `sessionId`, `otp`…). */
-export const isSensitiveKey = (key: string): boolean => SENSITIVE_SEGMENT.test(snake(key));
+export const isSensitiveKey = (key: string): boolean => {
+  const k = snake(key);
+  return SENSITIVE_SEGMENT.test(k) && !DESCRIPTOR_SUFFIX.test(k);
+};
 
 // JWT-shaped strings and bearer tokens, masked even when the secret scanner cannot decode them.
 const JWT_LIKE = /(?<![\w-])eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}(?![\w-])/g;
@@ -40,12 +48,13 @@ const MAX_DEPTH = 64;
 
 /**
  * A copy of a JSON value with: values under credential-named keys masked (strings and numbers, in
- * arrays too), secrets in every string and key redacted, and with `pii` personal data masked in
+ * arrays and nested objects too), secrets and credential-named literals in every string (a
+ * JSON-encoded payload, a form body) and key redacted, and with `pii` personal data masked in
  * values and keys. Keys like `__proto__` stay plain fields. Past 64 levels, values are dropped.
  */
 export function redactJson(value: unknown, opts: RedactOptions = {}): unknown {
   const text = (s: string, key: string) => {
-    const r = redactText(s);
+    const r = redactKeyedText(s);
     return opts.pii ? maskPii(r, key) : r;
   };
   // Keys repeat across the items of an array: each is masked once.
@@ -73,7 +82,8 @@ export function redactJson(value: unknown, opts: RedactOptions = {}): unknown {
       let name = known.name;
       // Two keys masked to the same text (two e-mail addresses): keep both.
       for (let n = 2; Object.hasOwn(out, name); n++) name = `${known.name} (${n})`;
-      setOwn(out, name, walk(x, k, known.sensitive, depth + 1));
+      // Everything under a credential-named key is masked: `credentials: { value: "…" }`.
+      setOwn(out, name, walk(x, k, known.sensitive || sensitive, depth + 1));
     }
     return out;
   };
@@ -92,16 +102,39 @@ const unquote = (literal: string): string => {
 // `name: "value"`, `"name": 123`, `name = 'value'`, `password: """block"""`: a credential-named key and its literal.
 const KEY_LITERAL = /(["']?)([A-Za-z_$][\w$.-]*)\1(\s*[:=]\s*)("""[\s\S]*?"""|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|-?\d[\w.+-]*)/g;
 
+// `password: hunter2` (YAML), `DB_PASSWORD=…` (.env), `refresh_token=…&grant_type=…` (form body): a
+// credential-named key with an unquoted value, at the start of a line or of a `?`, `&`, `;`, `#` pair.
+// After `=` the value runs to the next pair; after `:`, to the end of the line.
+const KEY_BARE =
+  /(^[ \t]*(?:export[ \t]+|-[ \t]+)?|[?&;#])([A-Za-z_][\w.-]*)(?:([ \t]*=[ \t]*)([^\s&;"'<>]+)|([ \t]*:[ \t]*)(?![\s"'])([^\r\n]+))/gm;
+// Not a value to mask: a YAML block, flow collection, anchor, alias or tag, a `$variable`, null and booleans.
+const NOT_A_VALUE = /^(?:[{[|>&*!]|\$[A-Za-z_{]|(?:null|~|true|false)\s*$)/i;
+
+// `<password>hunter2</password>`, `<ns:access_token><![CDATA[…]]></ns:access_token>`: the text of an element named like a credential.
+const XML_ELEMENT = /<([A-Za-z_][\w.-]*:)?([A-Za-z_][\w.-]*)(\s[^<>]*)?>(<!\[CDATA\[[\s\S]*?\]\]>|[^<]+)(<\/\1\2\s*>)/g;
+
 /**
- * `text` (JSON, YAML, GraphQL or form-like text that may not parse) with the string and number
- * literals of credential-named keys masked, then redacted like `redactText`; with `pii`, personal
- * data masked too.
+ * `text` (JSON, YAML, .env, XML, GraphQL or form-like text that may not parse) with the values of
+ * credential-named keys masked (quoted and number literals, unquoted values at the start of a line
+ * or pair, the text of XML elements), then redacted like `redactText`; with `pii`, personal data
+ * masked too.
  */
 export function redactKeyedText(text: string, opts: RedactOptions = {}): string {
   if (!text) return text;
-  const keyed = text.replace(KEY_LITERAL, (all, q: string, name: string, sep: string, literal: string) =>
-    isSensitiveKey(name) ? `${q}${name}${q}${sep}${quoted(unquote(literal))}` : all,
-  );
+  const keyed = text
+    .replace(KEY_LITERAL, (all, q: string, name: string, sep: string, literal: string) =>
+      isSensitiveKey(name) ? `${q}${name}${q}${sep}${quoted(unquote(literal))}` : all,
+    )
+    .replace(KEY_BARE, (all, head: string, name: string, eq?: string, pair?: string, colon?: string, line?: string) => {
+      const value = (pair ?? line ?? "").trimEnd();
+      if (!isSensitiveKey(name) || !value || NOT_A_VALUE.test(value)) return all;
+      return `${head}${name}${eq ?? colon}${mask(value)}`;
+    })
+    .replace(XML_ELEMENT, (all, prefix = "", name: string, attrs = "", content: string, close: string) => {
+      const inner = content.startsWith("<![CDATA[") ? content.slice(9, -3) : content;
+      if (!isSensitiveKey(name) || !inner.trim()) return all;
+      return `<${prefix}${name}${attrs}>${mask(inner.trim())}${close}`;
+    });
   const out = redactText(keyed);
   return opts.pii ? maskPii(out) : out;
 }

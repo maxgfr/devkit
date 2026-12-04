@@ -44,6 +44,36 @@ const kindOf = (v: unknown): Kind =>
 
 const isObject = (v: unknown): v is Record<string, unknown> => kindOf(v) === "object";
 
+/**
+ * Structural equality of two JSON values, with an explicit stack (deep values cannot overflow the
+ * call stack) and object keys in any order, like the walk: used past the depth cap.
+ */
+function sameJson(a: unknown, b: unknown): boolean {
+  const stack: [unknown, unknown][] = [[a, b]];
+  while (stack.length) {
+    const [x, y] = stack.pop()!;
+    if (x === y) continue;
+    const kx = kindOf(x);
+    if (kx !== kindOf(y)) return false;
+    if (kx === "array") {
+      const ax = x as unknown[];
+      const ay = y as unknown[];
+      if (ax.length !== ay.length) return false;
+      for (let i = 0; i < ax.length; i++) stack.push([ax[i], ay[i]]);
+    } else if (kx === "object") {
+      const ox = x as Record<string, unknown>;
+      const oy = y as Record<string, unknown>;
+      const keys = Object.keys(ox);
+      if (keys.length !== Object.keys(oy).length) return false;
+      for (const k of keys) {
+        if (!Object.hasOwn(oy, k)) return false;
+        stack.push([ox[k], oy[k]]);
+      }
+    } else if (!Object.is(x, y)) return false;
+  }
+  return true;
+}
+
 /** The id field every item of both arrays holds, with unique primitive values on each side, or null. */
 function idKeyOf(a: unknown[], b: unknown[]): string | null {
   if (!a.length || !b.length) return null;
@@ -91,7 +121,7 @@ export function diffJsonReport(a: unknown, b: unknown, opts: { matchById?: boole
     const ky = kindOf(y);
     if (kx !== ky) return push({ path, kind: "type", before: x, after: y });
     if (kx === "object") {
-      if (depth > MAX_DEPTH) return JSON.stringify(x) === JSON.stringify(y) || push({ path, kind: "changed", before: x, after: y });
+      if (depth > MAX_DEPTH) return sameJson(x, y) || push({ path, kind: "changed", before: x, after: y });
       const ox = x as Record<string, unknown>;
       const oy = y as Record<string, unknown>;
       for (const k of Object.keys(ox)) {
@@ -106,7 +136,7 @@ export function diffJsonReport(a: unknown, b: unknown, opts: { matchById?: boole
     if (kx === "array") {
       const ax = x as unknown[];
       const ay = y as unknown[];
-      if (depth > MAX_DEPTH) return JSON.stringify(x) === JSON.stringify(y) || push({ path, kind: "changed", before: x, after: y });
+      if (depth > MAX_DEPTH) return sameJson(x, y) || push({ path, kind: "changed", before: x, after: y });
       const idKey = matchById ? idKeyOf(ax, ay) : null;
       if (idKey) {
         usedIds = true;

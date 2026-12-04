@@ -16,7 +16,7 @@ export type Shape =
   | { kind: "unknown" }
   | { kind: "null" }
   | { kind: "boolean" }
-  /** `integer` when every sampled number was an integer. */
+  /** `integer` when every sampled number was a safe integer (Zod 4's `.int()` rejects larger ones). */
   | { kind: "number"; integer: boolean }
   /** `format` when every sampled string matched it. */
   | { kind: "string"; format?: StringFormat }
@@ -36,7 +36,8 @@ const MAX_FORMAT_LENGTH = 2048;
 const DATE_TIME = /^(\d{4}-\d{2}-\d{2})T([01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const EMAIL_LOCAL = /^[A-Za-z0-9_'+-]+(?:\.[A-Za-z0-9_'+-]+)*$/;
+// Zod 4's email local part: dot-separated runs, the last character not an apostrophe.
+const EMAIL_LOCAL = /^(?:[A-Za-z0-9_'+-]+\.)*[A-Za-z0-9_'+-]*[A-Za-z0-9_+-]$/;
 const DOMAIN_LABEL = /^[A-Za-z0-9][A-Za-z0-9-]*$/;
 const TLD = /^[A-Za-z]{2,}$/;
 const HTTP_URL = /^https?:\/\/[^\s/?#]+[^\s]*$/i;
@@ -120,7 +121,7 @@ export function inferShape(value: unknown, opts: { maxItems?: number; maxDepth?:
     if (depth > maxDepth) return UNKNOWN;
     if (v === null) return { kind: "null" };
     if (typeof v === "boolean") return { kind: "boolean" };
-    if (typeof v === "number") return { kind: "number", integer: Number.isInteger(v) };
+    if (typeof v === "number") return { kind: "number", integer: Number.isSafeInteger(v) };
     if (typeof v === "string") {
       const format = stringFormat(v);
       return format ? { kind: "string", format } : { kind: "string" };

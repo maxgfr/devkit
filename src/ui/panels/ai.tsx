@@ -427,7 +427,8 @@ export function Ask({ params }: { params?: Record<string, string> }) {
           value={input}
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && input.trim() && !busy) {
+            // Like the Send button, which the Stop button replaces while an answer streams.
+            if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && input.trim() && !busy && !answer.running) {
               send(input, input, history.length ? [] : parts);
               setInput("");
             }

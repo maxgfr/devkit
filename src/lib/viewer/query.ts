@@ -25,6 +25,17 @@ export interface QueryHit {
   /** JSONPath-normalized, like the tree's "copy path": `$.items[3].name`, `$["a b"]`. */
   path: string;
   value: unknown;
+  /**
+   * The value is computed (a jq slice, map, keys, length, not or literal, or read inside one): it
+   * comes from the node at `path` but is not located there, so paths inside it are relative to it.
+   */
+  computed?: true;
+}
+
+export interface QueryReport {
+  hits: QueryHit[];
+  /** The evaluation ran out of steps (the query was too expensive): there may be more hits. */
+  truncated: boolean;
 }
 
 /** A compact description of both syntaxes (for people and for a model writing queries). */
@@ -78,12 +89,18 @@ export function parseQuery(src: string): ParseResult {
   }
 }
 
-/** Runs a parsed query on a value: up to `limit` hits, in document order. */
+/** Runs a parsed query on a value: up to `limit` hits, in document order (runQueryReport also says if it stopped early). */
 export function runQuery(query: Query, value: unknown, limit = 10_000): QueryHit[] {
+  return runQueryReport(query, value, limit).hits;
+}
+
+/** Runs a parsed query on a value: up to `limit` hits, and whether the step budget ran out before the end. */
+export function runQueryReport(query: Query, value: unknown, limit = 10_000): QueryReport {
   const hits: QueryHit[] = [];
-  if (limit <= 0) return hits;
+  if (limit <= 0) return { hits, truncated: false };
   const root: QueryHit = { path: "$", value };
   steps = 0;
+  let truncated = false;
   try {
     const results = query.syntax === "jsonpath" ? evalPath(query.path, root, root) : evalJq(query.expr, root);
     for (const hit of results) {
@@ -92,8 +109,9 @@ export function runQuery(query: Query, value: unknown, limit = 10_000): QueryHit
     }
   } catch (e) {
     if (e !== BUDGET_SPENT) throw e;
+    truncated = true;
   }
-  return hits;
+  return { hits, truncated };
 }
 
 /* AST */
@@ -582,17 +600,24 @@ const MAX_DEPTH = 1000;
 const isObject = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v);
 const hasOwn = (o: object, k: string) => Object.hasOwn(o, k);
 
+/** A child of a node: at its own path, or computed like its parent (a value inside a computed one has no path of its own). */
+const child = (node: QueryHit, key: string | number, value: unknown): QueryHit =>
+  node.computed ? { path: node.path, value, computed: true } : { path: childPath(node.path, key), value };
+
+/** A value computed from a node, not located in the document. */
+const computed = (node: QueryHit, value: unknown): QueryHit => ({ path: node.path, value, computed: true });
+
 function* children(node: QueryHit): Generator<QueryHit> {
   const v = node.value;
   if (Array.isArray(v))
     for (let i = 0; i < v.length; i++) {
       tick();
-      yield { path: childPath(node.path, i), value: v[i] };
+      yield child(node, i, v[i]);
     }
   else if (isObject(v))
     for (const k of Object.keys(v)) {
       tick();
-      yield { path: childPath(node.path, k), value: v[k] };
+      yield child(node, k, v[k]);
     }
 }
 
@@ -754,14 +779,18 @@ function* applyStep(step: JqStep, nodes: Iterable<QueryHit>): Generator<QueryHit
     const v = node.value;
     if (step.kind === "field") {
       // jq: a missing member, or any member of null, is null.
-      if (isObject(v)) yield { path: childPath(node.path, step.name), value: hasOwn(v, step.name) ? v[step.name] : null };
-      else if (v === null) yield { path: childPath(node.path, step.name), value: null };
+      if (isObject(v)) yield child(node, step.name, hasOwn(v, step.name) ? v[step.name] : null);
+      else if (v === null) yield child(node, step.name, null);
     } else if (step.kind === "index") {
       if (!Array.isArray(v)) continue;
       const i = step.index < 0 ? v.length + step.index : step.index;
-      if (i >= 0 && i < v.length) yield { path: childPath(node.path, i), value: v[i] };
+      if (i >= 0 && i < v.length) yield child(node, i, v[i]);
     } else if (step.kind === "slice") {
-      if (Array.isArray(v)) yield { path: node.path, value: sliceIndexes(v.length, step.start, step.end).map((i) => v[i]) };
+      if (Array.isArray(v))
+        yield computed(
+          node,
+          sliceIndexes(v.length, step.start, step.end).map((i) => v[i]),
+        );
     } else yield* children(node);
   }
 }
@@ -821,23 +850,27 @@ function* evalJq(e: JqExpr, node: QueryHit): Generator<QueryHit> {
       if (!Array.isArray(v) && !isObject(v)) return;
       const out: unknown[] = [];
       for (const child of children(node)) for (const r of evalJq(e.expr, child)) out.push(r.value);
-      yield { path: node.path, value: out };
+      yield computed(node, out);
       return;
     }
     case "keys":
-      if (isObject(v)) yield { path: node.path, value: Object.keys(v).sort() };
-      else if (Array.isArray(v)) yield { path: node.path, value: v.map((_, i) => i) };
+      if (isObject(v)) yield computed(node, Object.keys(v).sort());
+      else if (Array.isArray(v))
+        yield computed(
+          node,
+          v.map((_, i) => i),
+        );
       return;
     case "length": {
       const size = v === null ? 0 : typeof v === "number" ? Math.abs(v) : sizeOf(v);
-      if (size !== NOTHING) yield { path: node.path, value: size };
+      if (size !== NOTHING) yield computed(node, size);
       return;
     }
     case "not":
-      yield { path: node.path, value: !truthy(v) };
+      yield computed(node, !truthy(v));
       return;
     case "literal":
-      yield { path: node.path, value: e.value };
+      yield computed(node, e.value);
       return;
   }
 }

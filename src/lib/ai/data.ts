@@ -160,12 +160,33 @@ function maskJsonLine(line: string): string {
   }
 }
 
+const TOKEN_CHAR = /[\w.~+/=-]/;
+
+/** The first `max` characters of `text`, without the start of a token the cut would split: a cut JWT no longer reads as one, so it could not be masked. */
+function headOf(text: string, max: number): string {
+  if (text.length <= max) return text;
+  let end = max;
+  while (end > 0 && TOKEN_CHAR.test(text[end - 1]!) && TOKEN_CHAR.test(text[end]!)) end--;
+  return text.slice(0, end);
+}
+
 function sampleSection(doc: DataDoc, t: Trim): Sample {
   const { format, text } = doc;
   if (hasValue(doc) && format !== "jsonl") {
-    const sample = sampleValue(doc.value, { maxItems: t.items, maxString: t.string, maxDepth: t.depth, maxKeys: t.keys, markers: true });
+    // Strings are cut after masking: a JWT cut to 200 characters no longer reads as one, and its
+    // header and payload would go out in clear.
+    const whole = sampleValue(doc.value, {
+      maxItems: t.items,
+      maxString: Number.POSITIVE_INFINITY,
+      maxDepth: t.depth,
+      maxKeys: t.keys,
+      markers: true,
+    });
+    const cutStrings = (v: unknown) =>
+      sampleValue(v, { maxItems: Number.POSITIVE_INFINITY, maxString: t.string, maxDepth: Number.POSITIVE_INFINITY, markers: true });
+    const sample = cutStrings(whole);
     const plain = JSON.stringify(sample, null, 2) ?? "null";
-    const json = JSON.stringify(redactJson(sample, { pii: true }), null, 2) ?? "null";
+    const json = JSON.stringify(cutStrings(redactJson(whole, { pii: true })), null, 2) ?? "null";
     const trimmed = JSON.stringify(sample) !== JSON.stringify(doc.value);
     const how = `arrays cut to their first ${plural(t.items, "item")}, strings to ${t.string} characters, nesting to ${t.depth} levels; "… N more items" marks a cut`;
     return {
@@ -193,11 +214,11 @@ function sampleSection(doc: DataDoc, t: Trim): Sample {
     const all = lines(text);
     const shown = all.slice(0, t.csvRows + 1);
     const more = all.length - shown.length;
-    // Columns named like credentials masked on the whole lines, then lines cut.
-    const safe = redactCsvLines(shown, format === "tsv" ? "\t" : ",").map((l) => cut(l, t.string * 3));
+    // Columns named like credentials, secrets and personal data masked on the whole lines, then lines cut.
+    const safe = redactCsvLines(shown, format === "tsv" ? "\t" : ",").map((l) => cut(redactKeyedText(l, { pii: true }), t.string * 3));
     const trimmed = more > 0 || shown.some((l) => l.length > t.string * 3);
-    const [body, piiMasked] = masking(safe.join("\n"));
-    const masked = piiMasked || safe.some((l, i) => l !== cut(shown[i]!, t.string * 3));
+    const body = safe.join("\n");
+    const masked = safe.some((l, i) => l !== cut(shown[i]!, t.string * 3));
     return {
       text: `## Sample: the first line and the next ${plural(Math.max(0, shown.length - 1), "row")}${more > 0 ? ` (of ${plural(all.length - 1, "row")})` : ""}${trimmed ? ", trimmed by devkit" : ""}\n${fenced(body, format)}${more > 0 ? `\n… ${plural(more, "more row")}` : ""}`,
       trimmed,
@@ -206,7 +227,7 @@ function sampleSection(doc: DataDoc, t: Trim): Sample {
   }
   if (format === "xml") {
     const outline = xmlOutline(text, t.depth, t.outlineLines);
-    const head = text.slice(0, t.textChars);
+    const head = headOf(text, t.textChars);
     const trimmed = head.length < text.length;
     const [body, masked] = masking(head);
     return {
@@ -215,7 +236,7 @@ function sampleSection(doc: DataDoc, t: Trim): Sample {
       masked,
     };
   }
-  const head = text.slice(0, t.textChars);
+  const head = headOf(text, t.textChars);
   const trimmed = head.length < text.length;
   const [body, masked] = masking(head);
   return {

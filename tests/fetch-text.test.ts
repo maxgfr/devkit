@@ -43,6 +43,31 @@ describe("handleFetchText", () => {
     expect(image).toEqual({ ok: false, error: "Not a text document (image/png)." });
   });
 
+  it("decodes the body in the charset the response declares", async () => {
+    const latin1 = new Uint8Array([0x7b, 0x22, 0x6e, 0x22, 0x3a, 0x22, 0xe9, 0x22, 0x7d]); // {"n":"é"} in ISO-8859-1
+    const declared = await handleFetchText(
+      "https://api.test/l1",
+      null,
+      respond(latin1, { headers: { "content-type": 'application/json; charset="iso-8859-1"' } }),
+    );
+    expect(declared).toEqual({ ok: true, text: '{"n":"é"}' });
+    const unknown = await handleFetchText(
+      "https://api.test/u",
+      null,
+      respond(new TextEncoder().encode('{"n":"é"}'), { headers: { "content-type": "application/json; charset=nope" } }),
+    );
+    expect(unknown).toEqual({ ok: true, text: '{"n":"é"}' });
+  });
+
+  it("cancels the body of answers it does not read", async () => {
+    for (const init of [{ status: 500 }, { headers: { "content-type": "image/png" } }]) {
+      const cancel = vi.fn();
+      const body = new ReadableStream<Uint8Array>({ pull: () => undefined, cancel });
+      expect((await handleFetchText("https://api.test/x", null, respond(body, init))).ok).toBe(false);
+      expect(cancel).toHaveBeenCalled();
+    }
+  });
+
   it("caps the size by Content-Length and while reading", async () => {
     const declared = await handleFetchText(
       "https://api.test/big",
@@ -101,6 +126,13 @@ describe("local network hosts", () => {
     "http://[fc00::1]/",
     "http://[fd12:3456::1]/",
     "http://[fe80::1]/",
+    "http://intranet/",
+    "http://router./status",
+    "http://printer.local/",
+    "http://metadata.google.internal/computeMetadata/v1/",
+    "http://router.home.arpa/",
+    "http://nas.lan/",
+    "http://wiki.corp/",
   ];
   const PUBLIC = [
     "https://api.test/",
@@ -161,6 +193,12 @@ describe("local network hosts", () => {
     expect(verifiedPageOrigin("http://localhost", { url: "https://site.test/data.json" })).toBeNull();
     expect(verifiedPageOrigin(undefined, {})).toBeNull();
     expect(verifiedPageOrigin(undefined, { origin: "null" })).toBeNull();
+  });
+
+  it("reads the origin of a sandboxed page (opaque origin) from its URL", () => {
+    const sender = { origin: "null", url: "https://raw.githubusercontent.com/o/r/main/data.json" };
+    expect(verifiedPageOrigin("https://raw.githubusercontent.com", sender)).toBe("https://raw.githubusercontent.com");
+    expect(verifiedPageOrigin("http://localhost", sender)).toBeNull();
   });
 });
 

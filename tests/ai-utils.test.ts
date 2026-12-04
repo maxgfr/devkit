@@ -190,6 +190,17 @@ describe("headers", () => {
     expect(p).toMatch(/devkit security checks \(grade [A-F]\)/);
     expect(p).toContain("Strict-Transport-Security");
   });
+  it("redacts tokens inside headers not named like credentials", () => {
+    const token = jwt({ alg: "HS256", typ: "JWT" }, { sub: "1", email: "ada@example.com" });
+    const p = headersPrompt([
+      ["Location", `https://app.example/cb#access_token=${token}&state=xyz`],
+      ["Link", "<https://api.example/items?page=2&api_key=live9f8e7d6c5b4a3f2e>; rel=next"],
+    ]);
+    expect(p).not.toContain(token.split(".")[1]!);
+    expect(p).not.toContain("live9f8e7d6c5b4a3f2e");
+    expect(p).toContain("state=xyz");
+    expect(p).toContain("rel=next");
+  });
   it("runs devkit's checks, assuming HTTPS without a URL", () => {
     const c = headerChecks(parseHeaderLines("strict-transport-security: max-age=63072000"));
     expect(c.security.find((x) => x.id === "hsts")?.level).toBe("good");

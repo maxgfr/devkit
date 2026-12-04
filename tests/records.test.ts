@@ -24,6 +24,14 @@ describe("recordsOf", () => {
     expect(r.rows[0]).toEqual(["1", ""]);
   });
 
+  it("names the value column so it never clashes with a key", () => {
+    const r = recordsOf([{ "(value)": 1 }, { "(value)": 2, "(value) 2": 3 }, { "(value)": 4 }, { "(value)": 5 }, "x"])!;
+    expect(r.columns).toEqual(["(value)", "(value) 2", "(value) 3"]);
+    expect(new Set(r.columns).size).toBe(r.columns.length);
+    expect(r.rows[0]).toEqual(["1", "", ""]);
+    expect(r.rows[4]).toEqual(["", "", "x"]);
+  });
+
   it("rejects what is not a non-empty array", () => {
     expect(recordsOf([])).toBeNull();
     expect(recordsOf({ items: [{ a: 1 }] })).toBeNull();
