@@ -55,6 +55,20 @@ describe("diffJson", () => {
     expect(diffJsonReport([{ key: "k" }], [{ key: "k" }]).matchedById).toBe(true);
   });
 
+  it("ignores key order past the depth cap, without overflowing the stack", () => {
+    const nest = (inner: unknown, depth: number) => {
+      let v = inner;
+      for (let i = 0; i < depth; i++) v = { n: v };
+      return v;
+    };
+    expect(diffJson(nest({ a: 1, b: [{ c: 1, d: 2 }] }, 250), nest({ b: [{ d: 2, c: 1 }], a: 1 }, 250))).toEqual([]);
+    expect(diffJson(nest([{ a: 1, b: 2 }], 250), nest([{ b: 2, a: 1 }], 250))).toEqual([]);
+    expect(diffJson(nest({ a: 1, b: 2 }, 250), nest({ b: 2, a: 3 }, 250))).toHaveLength(1);
+    expect(diffJson(nest({ a: 1 }, 250), nest({ a: 1, b: 2 }, 250))).toHaveLength(1);
+    expect(diffJson(nest({ a: 0 }, 250), nest({ a: -0 }, 250))).toEqual([]);
+    expect(diffJson(nest(nest(1, 50_000), 250), nest(nest(1, 50_000), 250))).toEqual([]);
+  });
+
   it("stops at the cap", () => {
     const a = Object.fromEntries(Array.from({ length: 50 }, (_, i) => [`k${i}`, i]));
     const report = diffJsonReport(a, {}, { max: 10 });

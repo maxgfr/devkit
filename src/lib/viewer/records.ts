@@ -52,7 +52,12 @@ export function recordsOf(value: unknown): Records | null {
     if (columns.length >= MAX_RECORD_COLUMNS) break;
   }
   const keys = columns.length;
-  if (objects < items.length) columns.push("(value)");
+  if (objects < items.length) {
+    // A key may already be named `(value)`: the column takes the first free name.
+    let name = "(value)";
+    for (let n = 2; seen.has(name); n++) name = `(value) ${n}`;
+    columns.push(name);
+  }
   const rows = items.map((item) =>
     columns.map((c, i) =>
       isPlainObject(item) ? (i < keys && Object.hasOwn(item, c) ? cellText(item[c]) : "") : i < keys ? "" : cellText(item),

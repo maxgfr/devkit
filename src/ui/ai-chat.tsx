@@ -150,14 +150,15 @@ export function useAnswer(model: Pick<ModelState, "settings" | "capabilities">):
       const userMessage: ModelMessage = typeof options.user === "string" ? { role: "user", content: options.user } : options.user;
       const display = options.display ?? (typeof options.user === "string" ? options.user : "");
       const messages = [...(options.fresh ? [] : historyRef.current), userMessage];
-      if (options.fresh) {
-        abort.current?.abort();
-        setTurns([]);
-      }
+      // One answer at a time: a new one stops the answer still streaming.
+      abort.current?.abort();
+      if (options.fresh) setTurns([]);
       setTurns((t) => [...t, { role: "user", display }, { role: "assistant", display: "" }]);
       setBusy("Thinking…");
       const ctrl = new AbortController();
       abort.current = ctrl;
+      // A stream another answer replaced writes nothing more: its late deltas would land in the new answer.
+      const live = () => abort.current === ctrl;
       // A "New chat" while streaming empties the turns: the late deltas then have nowhere to go.
       const patchLast = (fn: (t: Turn) => Turn) =>
         setTurns((ts) => (ts[ts.length - 1]?.role === "assistant" ? [...ts.slice(0, -1), fn(ts[ts.length - 1]!)] : ts));
@@ -168,13 +169,17 @@ export function useAnswer(model: Pick<ModelState, "settings" | "capabilities">):
         { effort: options.effort ?? null, webSearch: options.webSearch, capabilities, signal: ctrl.signal },
         {
           onText: (delta) => {
+            if (!live()) return;
             setBusy(null);
             patchLast((t) => ({ ...t, display: t.display + delta }));
           },
-          onReasoning: (delta) => patchLast((t) => ({ ...t, reasoning: (t.reasoning ?? "") + delta })),
+          onReasoning: (delta) => {
+            if (live()) patchLast((t) => ({ ...t, reasoning: (t.reasoning ?? "") + delta }));
+          },
         },
       );
-      if (abort.current === ctrl) abort.current = null;
+      if (!live()) return outcome;
+      abort.current = null;
       setBusy(null);
       patchLast((t) => ({ ...t, error: outcome.error, stop: outcome.stop, usage: outcome.usage }));
       if (!outcome.error && outcome.stop !== "aborted") setHistory([...messages, ...outcome.messages]);

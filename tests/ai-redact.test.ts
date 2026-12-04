@@ -156,6 +156,94 @@ describe("GraphQL query text", () => {
   });
 });
 
+describe("redactKeyedText: unquoted values", () => {
+  it("masks the first pair of a form body, not only the pairs after & or ?", () => {
+    const form = redactKeyedText("refresh_token=Zk3q9wXv8LmN2pQr7sTu&grant_type=refresh_token");
+    expect(form).not.toContain("Zk3q9wXv8LmN2pQr7sTu");
+    expect(form).toContain("grant_type=refresh_token");
+    const login = redactKeyedText("password=hunter2xyz&username=bob");
+    expect(login).not.toContain("hunter2xyz");
+    expect(login).toContain("username=bob");
+    expect(redactKeyedText("username=bob&password=hunter2xyz")).not.toContain("hunter2xyz");
+  });
+
+  it("masks unquoted YAML and .env values under credential-named keys", () => {
+    const yaml = redactKeyedText("db:\n  user: bob\n  password: hunter2xyz\n  - token: abcdefghijkl\n");
+    expect(yaml).not.toContain("hunter2xyz");
+    expect(yaml).not.toContain("abcdefghijkl");
+    expect(yaml).toContain("user: bob");
+    const env = redactKeyedText("DB_HOST=localhost\nDB_PASSWORD=s3cr3tPassw0rd\nexport SECRET_KEY=9f8e7d6c5b4a3f2e\n");
+    expect(env).not.toContain("s3cr3tPassw0rd");
+    expect(env).not.toContain("9f8e7d6c5b4a3f2e");
+    expect(env).toContain("DB_HOST=localhost");
+  });
+
+  it("masks the text of XML elements named like credentials", () => {
+    const xml = redactKeyedText(
+      "<login><user>bob</user><password>hunter2xyz</password><apiKey>live9f8e7d6c5b4a</apiKey><ns:access_token>Zk3q9wXv8LmN2pQr</ns:access_token><session><![CDATA[sess-abcdef123456]]></session></login>",
+    );
+    for (const secret of ["hunter2xyz", "live9f8e7d6c5b4a", "Zk3q9wXv8LmN2pQr", "sess-abcdef123456"]) expect(xml).not.toContain(secret);
+    expect(xml).toContain("<user>bob</user>");
+    expect(xml).toContain("<password>");
+  });
+
+  it("keeps GraphQL variable references and JSON objects readable", () => {
+    expect(redactKeyedText("mutation {\n  login(\n    password: $password\n  )\n}")).toContain("password: $password");
+    expect(redactKeyedText('{\n  "credentials": {\n    "user": "bob"\n  }\n}')).toContain('"user": "bob"');
+  });
+});
+
+describe("redactJson: nesting and encoded strings", () => {
+  it("masks objects nested under a credential-named key", () => {
+    const out = JSON.stringify(redactJson({ credentials: { user: "bob", value: "hunter2xyz" }, auth: { bearer: "Zk3q9wXv8LmN2pQr7sTu" } }));
+    expect(out).not.toContain("hunter2xyz");
+    expect(out).not.toContain("Zk3q9wXv8LmN2pQr7sTu");
+    expect(out).not.toContain('"bob"');
+  });
+
+  it("masks credentials inside a JSON-encoded string value", () => {
+    const out = JSON.stringify(redactJson({ payload: JSON.stringify({ password: "hunter2xyz", user: "bob" }) }));
+    expect(out).not.toContain("hunter2xyz");
+    expect(out).toContain("bob");
+  });
+});
+
+describe("isSensitiveKey: descriptors of a credential", () => {
+  it("does not mask counts, types, rates, timeouts and the like", () => {
+    for (const k of [
+      "token_count",
+      "tokenCount",
+      "pass_rate",
+      "session_timeout",
+      "sessionTTL",
+      "token_type",
+      "tokenType",
+      "token-expires-in",
+      "accessTokenExpiresAt",
+      "password_min_length",
+      "otp_length",
+      "secret_name",
+      "token_url",
+      "auth_type",
+    ])
+      expect(isSensitiveKey(k), k).toBe(false);
+    for (const k of ["session_id", "sessionId", "token", "access_token", "api_key", "apiKey", "secret", "password", "client_secret"])
+      expect(isSensitiveKey(k), k).toBe(true);
+  });
+
+  it("keeps their values and types in a masked copy", () => {
+    const out = redactJson({
+      token_count: 512,
+      pass_rate: 0.93,
+      session_timeout: 30,
+      token_type: "Bearer",
+      access_token: "Zk3q9wXv8LmN2pQr7sTu",
+    });
+    expect(out).toMatchObject({ token_count: 512, pass_rate: 0.93, session_timeout: 30, token_type: "Bearer" });
+    expect(JSON.stringify(out)).not.toContain("Zk3q9wXv8LmN2pQr7sTu");
+  });
+});
+
 describe("prototype keys", () => {
   it("keeps __proto__ as data in samples and masked copies", () => {
     const value = JSON.parse('{"__proto__": {"x": 1}, "a": 2}');

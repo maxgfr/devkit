@@ -23,7 +23,7 @@ import { type Body, elementFactory, type ViewCtx, XHTML } from "./viewer/ctx";
 import { createCsvTable, createRecordTable } from "./viewer/csv-table";
 import { CSS } from "./viewer/css";
 import { createJsonTree } from "./viewer/json-tree";
-import { parseQuery, type QueryHit, runQuery } from "./viewer/query";
+import { parseQuery, type QueryHit, runQueryReport } from "./viewer/query";
 import { type Records, recordsOf } from "./viewer/records";
 import { createDiffPanel, createTypesPanel, type Panel } from "./viewer/tools";
 import { createXmlTree } from "./viewer/xml-tree";
@@ -72,7 +72,7 @@ export interface ViewerSnapshot {
 export interface ViewerApi {
   snapshot(): ViewerSnapshot;
   /** Runs a query (JSONPath or jq-lite) and shows its results, as if typed in the Query bar. */
-  applyQuery(q: string): { ok: boolean; error?: string; count?: number };
+  applyQuery(q: string): { ok: boolean; error?: string; count?: number; truncated?: true };
   /** The open AI drawer's nonce (the `#n=` of its page's URL), or null when the drawer is closed. */
   aiNonce(): string | null;
   /** Closes the AI drawer (its page goes away, which stops any answer being streamed). */
@@ -83,12 +83,14 @@ export interface ViewerApi {
 export function applyFromDrawer(
   api: Pick<ViewerApi, "applyQuery">,
   query: string,
-): { ok: true; count: number } | { ok: false; error: string } {
+): { ok: true; count: number; truncated?: true } | { ok: false; error: string } {
   try {
     const parsed = parseQuery(query);
     if (!parsed.ok) return { ok: false, error: `${parsed.error} (at character ${parsed.at + 1})` };
     const result = api.applyQuery(query);
-    return result.ok ? { ok: true, count: result.count ?? 0 } : { ok: false, error: result.error ?? "The query failed." };
+    if (!result.ok) return { ok: false, error: result.error ?? "The query failed." };
+    // truncated: the query was too expensive and stopped early, so the count is a lower bound.
+    return result.truncated ? { ok: true, count: result.count ?? 0, truncated: true } : { ok: true, count: result.count ?? 0 };
   } catch (e) {
     return { ok: false, error: `The query could not run: ${e instanceof Error ? e.message : String(e)}` };
   }
@@ -175,6 +177,9 @@ interface FormatModel {
 }
 
 const pretty = (value: unknown) => JSON.stringify(value, null, 2) ?? "null";
+
+/** A query result's label: its path, or where a computed one (a slice, map, length…) comes from. */
+const hitLabel = (hit: QueryHit) => (hit.computed ? `computed from ${hit.path}` : hit.path);
 
 function buildModel(format: DataFormat, source: PageSource, url: string): FormatModel {
   const text = source.text;
@@ -692,7 +697,10 @@ function createViewer(doc: Document, shadow: ShadowRoot, host: HTMLElement, inpu
         const total = (currentValue() as unknown[]).length;
         tableBody = createRecordTable(ctx, records, {
           sizeLabel: `${n.toLocaleString("en-US")} row${n === 1 ? "" : "s"} × ${records.columns.length.toLocaleString("en-US")} column${records.columns.length === 1 ? "" : "s"}${n < total ? ` (first ${n.toLocaleString("en-US")} of ${total.toLocaleString("en-US")})` : ""}${hits ? ", query results" : ""}`,
-          rowTitle: (i) => hits?.[i]?.path ?? childPath("$", i),
+          rowTitle: (i) => {
+            const hit = hits?.[i];
+            return hit ? hitLabel(hit) : childPath("$", i);
+          },
         });
       }
       return tableBody;
@@ -800,7 +808,6 @@ function createViewer(doc: Document, shadow: ShadowRoot, host: HTMLElement, inpu
   };
 
   const setResults = (hits: QueryHit[] | null) => {
-    const paths = hits?.map((h) => h.path) ?? [];
     results = hits
       ? {
           hits,
@@ -808,7 +815,8 @@ function createViewer(doc: Document, shadow: ShadowRoot, host: HTMLElement, inpu
             ? createJsonTree(
                 ctx,
                 hits.map((h) => h.value),
-                { labels: paths, paths },
+                // A computed result (a slice, map…) is not located at its path: paths copied inside it stay relative to it.
+                { labels: hits.map(hitLabel), paths: hits.map((h) => (h.computed ? undefined : h.path)) },
               )
             : { render: () => view.replaceChildren(el("p", "empty", "No result.")), filter: () => null },
         }
@@ -820,7 +828,7 @@ function createViewer(doc: Document, shadow: ShadowRoot, host: HTMLElement, inpu
     render();
   };
 
-  const runQueryText = (q: string): { ok: boolean; error?: string; count?: number } => {
+  const runQueryText = (q: string): { ok: boolean; error?: string; count?: number; truncated?: true } => {
     if (!hasTools()) return { ok: false, error: "Queries need a JSON, YAML or JSON Lines document that parses." };
     if (!q.trim()) {
       showQueryError(null);
@@ -834,8 +842,9 @@ function createViewer(doc: Document, shadow: ShadowRoot, host: HTMLElement, inpu
     }
     showQueryError(null);
     let hits: QueryHit[];
+    let truncated: boolean;
     try {
-      hits = runQuery(parsed.query, model!.value, MAX_QUERY_RESULTS);
+      ({ hits, truncated } = runQueryReport(parsed.query, model!.value, MAX_QUERY_RESULTS));
     } catch (e) {
       // A query the evaluator could not finish (a document nested past the call stack): said, not thrown.
       const error = `The query could not run: ${e instanceof RangeError ? "the document is nested too deeply" : e instanceof Error ? e.message : String(e)}`;
@@ -846,9 +855,9 @@ function createViewer(doc: Document, shadow: ShadowRoot, host: HTMLElement, inpu
     queryStatus.textContent =
       n >= MAX_QUERY_RESULTS
         ? `First ${MAX_QUERY_RESULTS.toLocaleString("en-US")} results`
-        : `${n.toLocaleString("en-US")} result${n === 1 ? "" : "s"}`;
+        : `${n.toLocaleString("en-US")} result${n === 1 ? "" : "s"}${truncated ? " (stopped early: the query was too expensive)" : ""}`;
     setResults(hits);
-    return { ok: true, count: n };
+    return truncated ? { ok: true, count: n, truncated: true } : { ok: true, count: n };
   };
 
   const setQueryOpen = (open: boolean) => {
@@ -941,6 +950,8 @@ function createViewer(doc: Document, shadow: ShadowRoot, host: HTMLElement, inpu
       clearTimeout(filterTimer);
       applyFilter();
     } else if (event.key === "Escape" && search.value) {
+      // Handled here: the document's Escape (closing the AI drawer) must not run as well.
+      event.preventDefault();
       search.value = "";
       applyFilter();
     }

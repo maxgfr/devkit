@@ -95,6 +95,7 @@ describe("string formats", () => {
       "ada@example",
       "a@@b.com",
       "a b@c.com",
+      "ab'@example.com",
       "ftp://example.com",
       "https://",
       "0f8fad5b-d9cb-069f-a165-70867728950e",
@@ -213,6 +214,19 @@ export type Root = z.infer<typeof rootSchema>;`);
     const schema = new Function("z", `${code}\nreturn rootSchema;`)(z) as z.ZodType;
     expect(schema.safeParse(value).success).toBe(true);
     expect(schema.safeParse({ ...value, owner: { ...value.owner, email: "nope" } }).success).toBe(false);
+  });
+
+  it("validates samples with unsafe integers and emails Zod would reject", () => {
+    for (const value of [{ big: 1.2e19, n: 3 }, { mail: "ab'@example.com" }, { mail: "a'.b@example.com" }]) {
+      const code = shapeToZod(inferShape(value))
+        .replace(/^import .*$/m, "")
+        .replace(/^export type .*$/m, "")
+        .replace(/export /g, "");
+      const schema = new Function("z", `${code}\nreturn rootSchema;`)(z) as z.ZodType;
+      expect(schema.safeParse(value).success).toBe(true);
+    }
+    expect(inferShape(1.2e19)).toEqual({ kind: "number", integer: false });
+    expect(inferShape(2 ** 53 - 1)).toEqual({ kind: "number", integer: true });
   });
 });
 

@@ -60,7 +60,7 @@ const hostPath = (url: string) => {
 };
 
 type DocState = { status: "loading" } | { status: "ready"; doc: DataDoc } | { status: "error"; error: string };
-type RunState = { status: "running" } | { status: "done"; count: number } | { status: "error"; error: string };
+type RunState = { status: "running" } | { status: "done"; count: number; truncated?: true } | { status: "error"; error: string };
 type Mode = "chat" | "query";
 
 export function DataAi() {
@@ -142,7 +142,10 @@ export function DataAi() {
     if (!nonce) return;
     setRuns((r) => ({ ...r, [index]: { status: "running" } }));
     const reply = await ask<ApplyReply>({ type: DATA_AI_APPLY, nonce, query });
-    setRuns((r) => ({ ...r, [index]: reply.ok ? { status: "done", count: reply.count } : { status: "error", error: reply.error } }));
+    setRuns((r) => ({
+      ...r,
+      [index]: reply.ok ? { status: "done", count: reply.count, truncated: reply.truncated } : { status: "error", error: reply.error },
+    }));
   };
 
   const newChat = () => {
@@ -260,6 +263,7 @@ export function DataAi() {
                           {state?.status === "done" ? (
                             <span role="status">
                               {state.count.toLocaleString("en-US")} result{state.count === 1 ? "" : "s"} shown in the viewer
+                              {state.truncated ? " (stopped early: the query was too expensive, there may be more)" : ""}
                             </span>
                           ) : state?.status === "error" ? (
                             <span role="alert" className="t-bad">

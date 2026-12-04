@@ -5,7 +5,7 @@ import { diffLines } from "../src/lib/utils/diff";
 import { base64Decode, base64Encode, decodeWith, encodeWith, htmlUnescape } from "../src/lib/utils/encode";
 import { hash, sri } from "../src/lib/utils/hash";
 import { jsonPaths, parseJson, toTypeScript } from "../src/lib/utils/json";
-import { decodeJwt } from "../src/lib/utils/jwt";
+import { decodeJwt, jwtChecks } from "../src/lib/utils/jwt";
 import { runRegex } from "../src/lib/utils/regex";
 import { parseTime } from "../src/lib/utils/time";
 import { inspectUuid, uuidV7 } from "../src/lib/utils/uuid";
@@ -33,6 +33,23 @@ describe("JWT", () => {
     expect(d.expired).toBe(true);
     expect(d.claims[0]!.name).toBe("exp");
     expect(() => decodeJwt("nope")).toThrow(/three parts/);
+  });
+
+  it("rejects a header or payload that is JSON but not an object", () => {
+    const enc = (s: string) => base64Encode(s, true);
+    const payload = enc('{"exp":1}');
+    for (const header of ["null", '"x"', "1", "[]"])
+      expect(() => decodeJwt(`${enc(header)}.${payload}.sig`)).toThrow("The header is not base64url JSON");
+    expect(() => decodeJwt("bnVsbA.eyJleHAiOjF9.sig")).toThrow("The header is not base64url JSON");
+    expect(() => decodeJwt(`${enc('{"alg":"HS256"}')}.${enc("null")}.sig`)).toThrow("The payload is not base64url JSON");
+  });
+
+  it("skips time claims too large to be a date", () => {
+    const part = (o: object) => base64Encode(JSON.stringify(o), true);
+    const d = decodeJwt(`${part({ alg: "HS256" })}.${part({ exp: 1e13, iat: 1_000 })}.sig`, 2_000_000);
+    expect(d.claims.map((c) => c.name)).toEqual(["iat"]);
+    expect(d.expired).toBe(false);
+    expect(jwtChecks(d, 2_000_000).find((c) => c.id === "exp")?.level).toBe("good");
   });
 });
 

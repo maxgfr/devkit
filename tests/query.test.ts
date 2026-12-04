@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseQuery, QUERY_GRAMMAR, runQuery } from "../src/lib/viewer/query";
+import { parseQuery, QUERY_GRAMMAR, runQuery, runQueryReport } from "../src/lib/viewer/query";
 
 const store = {
   store: {
@@ -156,10 +156,10 @@ describe("jq-lite", () => {
     expect(values('.store.book[] | select(.tags[] == "sea") | .title')).toEqual(["Moby Dick"]);
   });
 
-  it("maps, lists keys and measures lengths, at the path of their input", () => {
-    expect(run(".store.book | map(.price)")).toEqual([{ path: "$.store.book", value: [8.95, 12.99, 8.99, 22.99] }]);
+  it("maps, lists keys and measures lengths, computed from the path of their input", () => {
+    expect(run(".store.book | map(.price)")).toEqual([{ path: "$.store.book", value: [8.95, 12.99, 8.99, 22.99], computed: true }]);
     expect(values(".store.book | map(select(.isbn) | .isbn)")).toEqual([["0-553", "0-395"]]);
-    expect(run(".store.bicycle | keys")).toEqual([{ path: "$.store.bicycle", value: ["color", "price"] }]);
+    expect(run(".store.bicycle | keys")).toEqual([{ path: "$.store.bicycle", value: ["color", "price"], computed: true }]);
     expect(values(".store.book | keys")).toEqual([[0, 1, 2, 3]]);
     expect(values(".store.book | length")).toEqual([4]);
     expect(values(".store.book[0].title | length")).toEqual([7]);
@@ -167,6 +167,19 @@ describe("jq-lite", () => {
     expect(values(".a | length", { a: null })).toEqual([0]);
     expect(values(".[] | not", [true, null])).toEqual([false, true]);
     expect(values("..", { a: [1] })).toEqual([{ a: [1] }, [1], 1]);
+  });
+
+  it("marks computed results, and what is read inside them, as not located at their path", () => {
+    const doc = { items: [{ name: "a" }, { name: "b" }, { name: "c" }] };
+    expect(run(".items[1:3]", doc)).toEqual([{ path: "$.items", value: [{ name: "b" }, { name: "c" }], computed: true }]);
+    expect(run(".items | map(.name)", doc)).toEqual([{ path: "$.items", value: ["a", "b", "c"], computed: true }]);
+    expect(run(".items[1:3] | .[0].name", doc)).toEqual([{ path: "$.items", value: "b", computed: true }]);
+    expect(run(".items[1:3][]", doc).every((h) => h.computed)).toBe(true);
+    expect(run(".items | map(.name) | ..", doc).every((h) => h.computed)).toBe(true);
+    for (const q of [".items | keys", ".items | length", ".items | not", '.items | "x"']) expect(run(q, doc)[0]!.computed, q).toBe(true);
+    // Real locations carry no flag.
+    expect(run(".items[1].name", doc)).toEqual([{ path: "$.items[1].name", value: "b" }]);
+    expect(run("$.items[1:3]", doc).map((h) => h.path)).toEqual(["$.items[1]", "$.items[2]"]);
   });
 
   it("reads a missing member as null but yields nothing on the wrong type", () => {
@@ -215,6 +228,34 @@ describe("query errors and limits", () => {
     expect(run(".[] | .id", big, 10)).toHaveLength(10);
     expect(run("$..id", big)).toHaveLength(10_000);
     expect(run("$.x", big, 0)).toEqual([]);
+  });
+
+  it("says when the step budget ran out instead of passing partial results off as complete", () => {
+    const zeros = new Array<number>(2300).fill(0);
+    const grid = Array.from({ length: 2300 }, (_, i) => (i === 2299 ? [...zeros.slice(1), -1] : zeros));
+    const parsed = parseQuery("$[?@[?@ == -1]]");
+    if (!parsed.ok) throw new Error(parsed.error);
+    expect(runQueryReport(parsed.query, grid).truncated).toBe(true);
+    const flat = parseQuery("$[?$[?@ == -1]]");
+    if (!flat.ok) throw new Error(flat.error);
+    expect(runQueryReport(flat.query, new Array(3000).fill(0))).toEqual({ hits: [], truncated: true });
+    expect(runQueryReport(flat.query, [0, -1])).toEqual({
+      hits: [
+        { path: "$[0]", value: 0 },
+        { path: "$[1]", value: -1 },
+      ],
+      truncated: false,
+    });
+    // Stopping at the limit is not running out of budget.
+    const all = parseQuery("$[*]");
+    if (!all.ok) throw new Error(all.error);
+    expect(runQueryReport(all.query, [1, 2, 3], 2)).toEqual({
+      hits: [
+        { path: "$[0]", value: 1 },
+        { path: "$[1]", value: 2 },
+      ],
+      truncated: false,
+    });
   });
 
   it("survives very deep documents", () => {

@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { browser } from "wxt/browser";
+import type { GraphqlInfo } from "../lib/ai/request";
+import { detectGraphql, parseGraphqlResponse } from "../lib/graphql";
 import { EXPORTERS, type ExportFormat, type HarRequestLike } from "../lib/har";
 import { parseJson } from "../lib/utils/json";
 import { GraphqlView, graphqlRowsOf } from "./devtools-graphql";
@@ -50,13 +52,29 @@ function Panel() {
     };
   }, []);
   useEffect(() => {
+    // Another request selected before this body arrives: it is not the selected request's body.
+    let live = true;
     setBody(null);
     setTextBody(selected?.getContent ? undefined : null);
     selected?.getContent?.((content, encoding) => {
+      if (!live) return;
       setBody(encoding === "base64" ? `[base64, ${content.length} chars]` : content);
       setTextBody(encoding === "base64" ? null : (content ?? null));
     });
+    return () => {
+      live = false;
+    };
   }, [selected]);
+  // The selected request's GraphQL operation, as the GraphQL view gives it: Ask AI reads the operation,
+  // and a POST mock (it would answer every operation sent to the endpoint) is refused. A batch keeps
+  // the whole request; `mockBlockReason` detects it on its own.
+  const gql = useMemo<GraphqlInfo | undefined>(() => {
+    const request = selected ? detectGraphql(selected.request) : null;
+    const operation = request?.operations[0];
+    if (!request || !operation || request.batched) return undefined;
+    const result = textBody == null ? textBody : (parseGraphqlResponse(textBody)?.[0] ?? null);
+    return { request, operation, result };
+  }, [selected, textBody]);
   const types = useMemo(() => Array.from(new Set(entries.map((e) => e._resourceType ?? "other"))).sort(), [entries]);
   const shown = entries.filter(
     (e) => (type === "all" || (e._resourceType ?? "other") === type) && e.request.url.toLowerCase().includes(filter.toLowerCase()),
@@ -170,7 +188,7 @@ function Panel() {
               </nav>
               {aiOpened ? (
                 <div style={{ display: detail === "ai" ? "block" : "none" }}>
-                  <AskAiPane key={selected.id} info={requestInfoOf(selected, textBody)} />
+                  <AskAiPane key={selected.id} info={requestInfoOf(selected, textBody)} gql={gql} />
                 </div>
               ) : null}
               {detail === "details" ? (

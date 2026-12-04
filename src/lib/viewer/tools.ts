@@ -269,27 +269,38 @@ export function createDiffPanel(ctx: ViewCtx, opts: DiffPanelOptions): Panel {
     draw();
   };
 
-  compareBtn.addEventListener("click", () => compareText(area.value));
+  /** Bumped by every fetch and every pasted comparison: only the latest one may show its result. */
+  let seq = 0;
+  const comparePasted = () => {
+    seq++;
+    if (opts.fetchText) fetchBtn.disabled = false;
+    compareText(area.value);
+  };
+  compareBtn.addEventListener("click", comparePasted);
   area.addEventListener("keydown", (event) => {
     if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
       event.preventDefault();
-      compareText(area.value);
+      comparePasted();
     }
   });
   const fetchAndCompare = async (event: Event) => {
     if (!opts.fetchText || !url.value.trim()) return;
     if (!(opts.trusted ? opts.trusted(event) : event.isTrusted)) return;
+    // A newer fetch (Enter while one is in flight) wins: an older one that ends later is ignored.
+    const id = ++seq;
     fetchBtn.disabled = true;
     message("Fetching…");
     try {
       const text = await opts.fetchText(url.value.trim());
+      if (id !== seq) return;
       area.value = text;
       compareText(text);
     } catch (e) {
+      if (id !== seq) return;
       other = null;
       message(e instanceof Error ? e.message : String(e), "err");
     } finally {
-      fetchBtn.disabled = false;
+      if (id === seq) fetchBtn.disabled = false;
     }
   };
   fetchBtn.addEventListener("click", fetchAndCompare);

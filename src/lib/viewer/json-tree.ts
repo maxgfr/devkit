@@ -22,8 +22,8 @@ export interface RootItems {
   labels: string[];
   errors?: (string | undefined)[];
   texts?: string[];
-  /** Where each item comes from in a larger document (query results): copied paths start there. */
-  paths?: string[];
+  /** Where each item comes from in a larger document (query results): copied paths start there; none for a computed item. */
+  paths?: (string | undefined)[];
 }
 
 interface NodeCtl {

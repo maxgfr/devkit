@@ -105,7 +105,8 @@ export function AskAiPane({ info, gql }: { info: RequestInfo; gql?: GraphqlInfo 
 
   const ask = () => {
     const q = input.trim();
-    if (!q || busy) return;
+    // Ctrl+Enter reaches here whatever the buttons show: not while an answer streams nor before the body is read.
+    if (!q || busy || answer.running || reading) return;
     setLastAction(null);
     setInput("");
     return send(q, q, false);

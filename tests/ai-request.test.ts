@@ -76,6 +76,38 @@ describe("request context masking", () => {
     expect(h!.value).not.toContain("efghijklmnopqrstuv");
   });
 
+  it("keeps headers named like auth that hold no credential, and masks the ones that do", () => {
+    for (const name of ["WWW-Authenticate", "Proxy-Authenticate", "Authentication-Info", ":authority", ":path", "Sec-WebSocket-Key"])
+      expect(isSensitiveHeader(name), name).toBe(false);
+    for (const name of ["Authorization", "Proxy-Authorization", "Cookie", "Set-Cookie", "X-Api-Key", "X-Auth-Token", "X-Session-Token"])
+      expect(isSensitiveHeader(name), name).toBe(true);
+    const ctx = renderRequestContext(
+      info({
+        status: 401,
+        responseHeaders: [{ name: "WWW-Authenticate", value: 'Bearer realm="api", error="invalid_token", error_description="expired"' }],
+      }),
+      undefined,
+      60_000,
+    );
+    expect(ctx).toContain('WWW-Authenticate: Bearer realm="api", error="invalid_token", error_description="expired"');
+    const [challenge] = maskHeaders([{ name: "WWW-Authenticate", value: `Bearer ${JWT}` }]);
+    expect(challenge!.value).not.toContain(JWT);
+  });
+
+  it("masks the first pair of a form-encoded request body", () => {
+    const ctx = renderRequestContext(
+      info({
+        method: "POST",
+        requestHeaders: [{ name: "Content-Type", value: "application/x-www-form-urlencoded" }],
+        requestBody: "refresh_token=Zk3q9wXv8LmN2pQr7sTu&grant_type=refresh_token",
+      }),
+      undefined,
+      60_000,
+    );
+    expect(ctx).not.toContain("Zk3q9wXv8LmN2pQr7sTu");
+    expect(ctx).toContain("grant_type=refresh_token");
+  });
+
   it("redacts a JWT in the URL query, named like a credential or not", () => {
     const ctx = renderRequestContext(
       info({ url: `https://api.example.com/v1/me?access_token=${JWT}&t=${JWT}&page=2`, requestHeaders: [] }),
@@ -225,7 +257,34 @@ describe("request tools without a model", () => {
   it("refuses to mock a POST GraphQL operation, which would answer every operation", () => {
     const { info: i, gql } = graphql();
     expect(mockBlockReason(i, gql)).toMatch(/every operation/);
-    expect(mockBlockReason(i)).toBeNull();
+    expect(mockBlockReason(info({ method: "POST", requestBody: '{"name":"Jane"}' }))).toBeNull();
+  });
+
+  it("refuses to mock a POST GraphQL operation opened from the Requests view, without its operation", () => {
+    const { info: i } = graphql();
+    expect(mockBlockReason(i)).toMatch(/every operation/);
+    // A batch too.
+    const batch = JSON.stringify([
+      { query: "{ a }", operationName: "A" },
+      { query: "{ b }", operationName: "B" },
+    ]);
+    expect(mockBlockReason(info({ method: "POST", url: "https://api.example.com/graphql", requestBody: batch }))).toMatch(
+      /every operation/,
+    );
+  });
+
+  it("anchors a GraphQL GET mock, so it does not answer longer names or extra parameters", () => {
+    const url = "https://api.example.com/graphql?operationName=User&query=query%20User%7Buser%7Bid%7D%7D";
+    const request = detectGraphql({ method: "GET", url, headers: [] })!;
+    const gql: GraphqlInfo = { request, operation: request.operations[0]!, result: null };
+    for (const mock of [requestMock(info({ url }), gql), requestMock(info({ url }))]) {
+      expect(mockMatches(mock, "GET", url)).toBe(true);
+      expect(mockMatches(mock, "GET", `${url}#frag`)).toBe(true);
+      expect(mockMatches(mock, "GET", url.replace("operationName=User", "operationName=UserList"))).toBe(false);
+      expect(mockMatches(mock, "GET", `${url}List`)).toBe(false);
+      expect(mockMatches(mock, "GET", `${url}&extra=1`)).toBe(false);
+      expect(mockMatches(mock, "GET", `https://evil.test/?u=${encodeURIComponent(url)}`)).toBe(false);
+    }
   });
 
   it("mocks a GraphQL GET operation on its whole URL", () => {

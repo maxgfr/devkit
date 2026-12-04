@@ -2,7 +2,7 @@
 // URL, bodies, the GraphQL operation), with secrets masked before anything leaves the device,
 // trimmed to the model's budget, and the prompts of the request actions. Framework-free.
 import type { GraphqlOperation, GraphqlRequest, GraphqlResult } from "../graphql";
-import { errorPath, prettyQuery } from "../graphql";
+import { detectGraphql, errorPath, prettyQuery } from "../graphql";
 import type { HarHeader } from "../har";
 import { type Mock, mockFromResponse } from "../mocks";
 import { mask } from "../security/secrets";
@@ -60,9 +60,23 @@ const SENSITIVE_HEADERS = new Set([
   "x-csrf-token",
 ]);
 const SENSITIVE_HEADER_NAME = /token|secret|key|auth|session/i;
+// Named like credentials, but what they hold is the evidence (the challenge of a 401, a handshake
+// nonce): kept, through the redactor like any other value. Pseudo-headers (`:authority`) too.
+const PUBLIC_HEADERS = new Set([
+  "www-authenticate",
+  "proxy-authenticate",
+  "authentication-info",
+  "proxy-authentication-info",
+  "sec-websocket-key",
+]);
 
 /** Headers whose value is a credential: masked whatever it holds. */
-export const isSensitiveHeader = (name: string): boolean => SENSITIVE_HEADERS.has(name.toLowerCase()) || SENSITIVE_HEADER_NAME.test(name);
+export const isSensitiveHeader = (name: string): boolean => {
+  const lower = name.toLowerCase();
+  if (SENSITIVE_HEADERS.has(lower)) return true;
+  if (lower.startsWith(":") || PUBLIC_HEADERS.has(lower)) return false;
+  return SENSITIVE_HEADER_NAME.test(lower);
+};
 
 const maskPair = (pair: string) => {
   const eq = pair.indexOf("=");
@@ -372,19 +386,31 @@ export function mockBodyFromAnswer(answer: string): string | null {
   return json.ok ? JSON.stringify(json.value, null, 2) : null;
 }
 
+type MockSource = Pick<RequestInfo, "method"> & Partial<Pick<RequestInfo, "url" | "requestBody" | "requestHeaders">>;
+
+/** Whether the request carries GraphQL: `gql` when given, else detected from the request (the Requests view passes none). */
+function isGraphql(info: MockSource, gql?: GraphqlInfo): boolean {
+  if (gql) return true;
+  if (!info.url) return false;
+  const contentType = info.requestHeaders?.find((h) => h.name.toLowerCase() === "content-type")?.value;
+  const postData = info.requestBody ? { text: info.requestBody, mimeType: contentType } : undefined;
+  return detectGraphql({ method: info.method, url: info.url, headers: info.requestHeaders, postData }) !== null;
+}
+
 /**
  * Why the request cannot be saved as a mock, or null. Mocks match by URL and method only: a mock of
  * a GraphQL operation sent by POST would answer every operation posted to the endpoint.
  */
-export function mockBlockReason(info: Pick<RequestInfo, "method">, gql?: GraphqlInfo): string | null {
-  if (gql && info.method.toUpperCase() !== "GET")
+export function mockBlockReason(info: MockSource, gql?: GraphqlInfo): string | null {
+  if (info.method.toUpperCase() !== "GET" && isGraphql(info, gql))
     return "Mocks match by URL and method only: a mock of this GraphQL operation would answer every operation sent to this endpoint.";
   return null;
 }
 
 /**
  * A mock serving this request's response, or `body` instead (the model's variant). A GraphQL GET
- * operation matches its whole URL, query string included, so it answers that operation only.
+ * operation matches its whole URL, query string included and anchored at both ends, so it answers
+ * that operation only (not `operationName=UserList` nor extra parameters).
  */
 export function requestMock(info: RequestInfo, gql?: GraphqlInfo, body?: string): Mock {
   const mock = mockFromResponse({
@@ -394,16 +420,17 @@ export function requestMock(info: RequestInfo, gql?: GraphqlInfo, body?: string)
     contentType: info.mimeType,
     body: body ?? info.responseBody ?? "",
   });
-  if (gql) {
+  if (isGraphql(info, gql)) {
     const url = info.url.split("#")[0]!;
     try {
       const u = new URL(url);
-      // Wildcard characters would turn the URL into a pattern: anchor on the path then.
-      mock.match = /[*|]/.test(u.search) ? mock.match : `${u.host}${u.pathname}${u.search}`;
+      // `||host…|`: anchored at the domain and at the end of the URL. Wildcard characters would turn
+      // the URL into a pattern: anchor on the path then.
+      mock.match = /[*|]/.test(u.search) ? mock.match : `||${u.host}${u.pathname}${u.search}|`;
     } catch {
       /* keep mockFromResponse's match */
     }
-    if (gql.operation.name) mock.name = `${gql.operation.name} (GraphQL)`;
+    if (gql?.operation.name) mock.name = `${gql.operation.name} (GraphQL)`;
   }
   if (body !== undefined) mock.name = `${mock.name || mock.match} (AI variant)`;
   return mock;
