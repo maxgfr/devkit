@@ -29,7 +29,7 @@ export function AiSettings({ onSaved }: { onSaved?: () => void }) {
   return (
     <Section
       title="AI settings"
-      hint="Bring your own model: any provider from the llm-models catalog, or a local OpenAI-compatible server. The key is encrypted on this device (AES-GCM, non-extractable key) and only sent to the provider."
+      hint="Bring your own model: any provider from the llm-models catalog, or a local OpenAI-compatible server. The key is encrypted on this device (PQBox encrypted storage) and only sent to the provider."
     >
       <div className="row">
         <label className="check">

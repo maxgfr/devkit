@@ -1,5 +1,5 @@
-// Where the CrUX API key and the CrUX answers live. The key is sealed like the AI provider key (AES-GCM under a
-// non-extractable CryptoKey in IndexedDB, through llm-connect's sealedStore) but in its own database: clearing the
+// Where the CrUX API key and the CrUX answers live. The key is sealed like the AI provider key (PQBox under a
+// random key in IndexedDB, through llm-connect's sealedStore) but in its own database: clearing the
 // AI settings destroys theirs, and must not take this key with it. A plain flag in storage.local tells every devkit
 // page that a key is saved, so the side panel notices a key added in Options without reading it.
 import { sealedStore } from "llm-connect/sealed-store";

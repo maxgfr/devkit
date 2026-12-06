@@ -26,6 +26,7 @@ export default defineConfig({
     description:
       "Dev toolbox: clear a site's cache and data, inspect the page, rewrite requests, utilities, and AI analysis with your own model.",
     minimum_chrome_version: "116",
+    content_security_policy: { extension_pages: "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'" },
     permissions: ["activeTab", "scripting", "storage", "sidePanel", "contextMenus", "declarativeNetRequest", "debugger"],
     optional_permissions: ["browsingData", "cookies", "contentSettings", "webRequest", "webNavigation"],
     host_permissions: ["<all_urls>"],
