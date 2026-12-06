@@ -72,7 +72,7 @@ endpoint; an operation sent by GET (persisted queries included) matches its whol
 Settings (AI tab or the options page) use llm-connect's settings store: any provider of the
 llm-models catalog (OpenAI, Anthropic, Google, Mistral and every OpenAI-compatible one), or a
 local server (Ollama, LM Studio, Jan). The key is encrypted at rest with `secureStorage`
-(AES-GCM under a non-extractable key) and sent only to the provider. Calls stream from the side
+(PQBox under a random key stored in IndexedDB; see browser-origin limitations) and sent only to the provider. Calls stream from the side
 panel with `callOptions` / `callProblem` / `resolveCapabilities` (effort levels, web search when
 the model has it); limits and prices come from llm-models. Page data is trimmed to the model's
 context window and treated as untrusted in the system prompt.
