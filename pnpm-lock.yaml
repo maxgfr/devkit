@@ -38,8 +38,8 @@ importers:
         specifier: 4.14.0
         version: 4.14.0(patch_hash=14ac08a04cc6508ca2af7257ea0e5d6586c80307d3b66b88abdf5f9b8112270e)
       llm-connect:
-        specifier: ^3.0.5
-        version: 3.0.5(@ai-sdk/anthropic@4.0.97(zod@4.6.7))(@ai-sdk/gateway@4.0.136(zod@4.6.7))(@ai-sdk/google@4.0.112(zod@4.6.7))(@ai-sdk/mistral@4.0.80(zod@4.6.7))(@ai-sdk/openai-compatible@3.0.85(zod@4.6.7))(@ai-sdk/openai@4.0.109(zod@4.6.7))(ai@7.0.163(zod@4.6.7))(react@19.3.1)
+        specifier: ^3.0.7
+        version: 3.0.7(@ai-sdk/anthropic@4.0.97(zod@4.6.7))(@ai-sdk/gateway@4.0.136(zod@4.6.7))(@ai-sdk/google@4.0.112(zod@4.6.7))(@ai-sdk/mistral@4.0.80(zod@4.6.7))(@ai-sdk/openai-compatible@3.0.85(zod@4.6.7))(@ai-sdk/openai@4.0.109(zod@4.6.7))(ai@7.0.163(zod@4.6.7))(react@19.3.1)
       llm-models:
         specifier: ^1.16.5
         version: 1.16.5
@@ -1143,8 +1143,8 @@ packages:
       canvas:
         optional: true
 
-  llm-connect@3.0.5:
-    resolution: {integrity: sha512-y9zeH/peuyXeK5YjUFSqNasZ7/8fsay/qwJj9NlvfbhmdTxpbsYRUl7hNIdPgScTGb1e4oGVrbDXWfIc/GIFzw==}
+  llm-connect@3.0.7:
+    resolution: {integrity: sha512-E+1N1ViUfl+ParH/OPO7+RIgASleHgoXhfSQKudoJIYb1jWFEmPt1ZvZZaiVDcGhiJOBnaHwR6RIpEZ6vajgSA==}
     peerDependencies:
       '@ai-sdk/anthropic': ^4.0.0
       '@ai-sdk/elevenlabs': ^3.0.0
@@ -1505,8 +1505,8 @@ packages:
     resolution: {integrity: sha512-LJlKCCAUFKOuZxipUdYw1NzIITEsPcgyOG9LkvRJvuKj/bRzbuRY0ARXvL0pWGpsZvn8jku+LMep2eU0seHp8g==}
     engines: {node: ^10 || ^12 || >=14}
 
-  pqbox@1.2.1:
-    resolution: {integrity: sha512-QoFtmDOL+aheeJvzvRQk8GGzrSyb2tYGH7xFvJLn+dBHYLT1z8cwAHsPKs+FHSNfb19TxTCDJl1tVFUAEdheMg==}
+  pqbox@1.4.0:
+    resolution: {integrity: sha512-pZr3T7Oyx2QMObhbaZX41MGnlS9z9/nj4SEIfsp1sWzd97ML6qBjf3tNhpzuPsj9tkkLUvXvYmEPH7z7d1JYVQ==}
     engines: {node: '>=20'}
 
   property-information@7.2.0:
@@ -2932,10 +2932,10 @@ snapshots:
       htmlparser2: 10.1.0
       uhyphen: 0.2.0
 
-  llm-connect@3.0.5(@ai-sdk/anthropic@4.0.97(zod@4.6.7))(@ai-sdk/gateway@4.0.136(zod@4.6.7))(@ai-sdk/google@4.0.112(zod@4.6.7))(@ai-sdk/mistral@4.0.80(zod@4.6.7))(@ai-sdk/openai-compatible@3.0.85(zod@4.6.7))(@ai-sdk/openai@4.0.109(zod@4.6.7))(ai@7.0.163(zod@4.6.7))(react@19.3.1):
+  llm-connect@3.0.7(@ai-sdk/anthropic@4.0.97(zod@4.6.7))(@ai-sdk/gateway@4.0.136(zod@4.6.7))(@ai-sdk/google@4.0.112(zod@4.6.7))(@ai-sdk/mistral@4.0.80(zod@4.6.7))(@ai-sdk/openai-compatible@3.0.85(zod@4.6.7))(@ai-sdk/openai@4.0.109(zod@4.6.7))(ai@7.0.163(zod@4.6.7))(react@19.3.1):
     dependencies:
       llm-models: 1.16.5
-      pqbox: 1.2.1
+      pqbox: 1.4.0
     optionalDependencies:
       '@ai-sdk/anthropic': 4.0.97(zod@4.6.7)
       '@ai-sdk/gateway': 4.0.136(zod@4.6.7)
@@ -3469,7 +3469,7 @@ snapshots:
       picocolors: 1.1.1
       source-map-js: 1.2.2
 
-  pqbox@1.2.1: {}
+  pqbox@1.4.0: {}
 
   property-information@7.2.0: {}
 
