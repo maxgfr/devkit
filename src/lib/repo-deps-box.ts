@@ -1,20 +1,15 @@
 // The opt-in "Dependencies" box on github.com and gitlab.com repository pages: a content script registered at
 // runtime once the user grants access to those two sites only.
-import { browser } from "wxt/browser";
-import { ensurePermission } from "./permissions";
+import { disableOptIn, enableOptIn, type OptInScripts, optInEnabled, restoreOptIn } from "./opt-in-scripts";
 
 export const REPO_DEPS_SCRIPT_ID = "devkit-repo-deps";
 export const REPO_DEPS_ORIGINS = ["https://github.com/*", "https://gitlab.com/*"];
+export const REPO_DEPS_BOX_KEY = "repoDepsBox";
 
-export async function repoDepsBoxEnabled(): Promise<boolean> {
-  return (await browser.scripting.getRegisteredContentScripts({ ids: [REPO_DEPS_SCRIPT_ID] })).length > 0;
-}
-
-/** Asks for github.com and gitlab.com (call it from a click) and registers the box. Resolves to whether it is on. */
-export async function enableRepoDepsBox(): Promise<boolean> {
-  if (!(await ensurePermission({ origins: REPO_DEPS_ORIGINS }))) return false;
-  if (await repoDepsBoxEnabled()) return true;
-  await browser.scripting.registerContentScripts([
+export const REPO_DEPS_BOX: OptInScripts = {
+  key: REPO_DEPS_BOX_KEY,
+  need: { origins: REPO_DEPS_ORIGINS },
+  scripts: [
     {
       id: REPO_DEPS_SCRIPT_ID,
       js: ["content-scripts/repo-deps.js"],
@@ -23,10 +18,15 @@ export async function enableRepoDepsBox(): Promise<boolean> {
       allFrames: false,
       persistAcrossSessions: true,
     },
-  ] as never);
-  return true;
-}
+  ],
+};
 
-export async function disableRepoDepsBox(): Promise<void> {
-  if (await repoDepsBoxEnabled()) await browser.scripting.unregisterContentScripts({ ids: [REPO_DEPS_SCRIPT_ID] });
-}
+export const repoDepsBoxEnabled = () => optInEnabled(REPO_DEPS_BOX);
+
+/** Asks for github.com and gitlab.com (call it from a click) and registers the box. Resolves to whether it is on. */
+export const enableRepoDepsBox = () => enableOptIn(REPO_DEPS_BOX);
+
+export const disableRepoDepsBox = () => disableOptIn(REPO_DEPS_BOX);
+
+/** From the background: registers the box again after an update dropped it. */
+export const restoreRepoDepsBox = () => restoreOptIn(REPO_DEPS_BOX);

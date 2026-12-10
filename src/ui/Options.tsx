@@ -6,9 +6,8 @@ import { DATA_VIEWER_AUTO_KEY } from "../lib/data-viewer-settings";
 import { ALL_SITES } from "../lib/permissions";
 import { Button, download, Notice, Section, ToastProvider, useToast } from "./components";
 import { useAsync, useStored } from "./hooks";
-import { disableErrorCapture, enableErrorCapture } from "./panels/inspect";
 import { CruxSettings } from "./panels/crux";
-import { ERROR_SCRIPT_IDS } from "../lib/page/errors";
+import { disableErrorCapture, enableErrorCapture, errorCaptureEnabled } from "../lib/error-capture";
 import { disableRepoDepsBox, enableRepoDepsBox, repoDepsBoxEnabled } from "../lib/repo-deps-box";
 
 const AiSettings = lazy(() => import("./panels/ai").then((m) => ({ default: m.AiSettings })));
@@ -130,7 +129,7 @@ function Permissions() {
 
 function Capture() {
   const toast = useToast();
-  const state = useAsync(async () => (await browser.scripting.getRegisteredContentScripts({ ids: ERROR_SCRIPT_IDS })).length > 0, []);
+  const state = useAsync(errorCaptureEnabled, []);
   return (
     <Section
       title="Error capture"

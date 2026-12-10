@@ -19,6 +19,7 @@ import {
 } from "../../lib/bug-report";
 import { gatherReport } from "../../lib/bug-report-gather";
 import { injectionError, runInTab } from "../../lib/inject";
+import { enableErrorCapture } from "../../lib/error-capture";
 import { installErrorCapture } from "../../lib/page/errors";
 import { PENDING_ROUTE_KEY } from "../../lib/panels";
 import { clearRecording, readRecorder, startRecording, stopRecording } from "../../lib/recorder";
@@ -28,7 +29,6 @@ import { Button, Code, copyText, download, ErrorText, Notice, Section, useToast 
 import { useAsync, useStored } from "../hooks";
 import { useNav } from "../nav";
 import { AccessGate, usePage } from "../page";
-import { enableErrorCapture } from "./inspect";
 import { dataUrlToBlob } from "./page-tools";
 
 const STEPS_SHOWN = 12;

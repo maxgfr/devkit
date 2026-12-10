@@ -41,7 +41,8 @@ import {
 } from "../../lib/jsonld";
 import { loadSchemaVocab, type SchemaVocab } from "../../lib/schema-vocab";
 import { collectFontsColors, collectLinks, collectMeta, collectPerf, collectTechSignals, type MetaSnapshot } from "../../lib/page/collect";
-import { clearErrors, ERROR_SCRIPT_IDS, installErrorCapture, readErrors } from "../../lib/page/errors";
+import { errorCaptureEnabled, disableErrorCapture, enableErrorCapture } from "../../lib/error-capture";
+import { clearErrors, installErrorCapture, readErrors } from "../../lib/page/errors";
 import { ALL_SITES, ensurePermission } from "../../lib/permissions";
 import {
   errorsVerdict,
@@ -1121,42 +1122,11 @@ export function Perf() {
   );
 }
 
-export async function enableErrorCapture(): Promise<boolean> {
-  if (!(await ensurePermission({ origins: [ALL_SITES] }))) return false;
-  const existing = await browser.scripting.getRegisteredContentScripts({ ids: ERROR_SCRIPT_IDS });
-  if (existing.length) return true;
-  await browser.scripting.registerContentScripts([
-    {
-      id: "devkit-errors-main",
-      js: ["content-scripts/errors-main.js"],
-      matches: ["<all_urls>"],
-      runAt: "document_start",
-      world: "MAIN",
-      allFrames: false,
-      persistAcrossSessions: true,
-    },
-    {
-      id: "devkit-errors-relay",
-      js: ["content-scripts/errors-relay.js"],
-      matches: ["<all_urls>"],
-      runAt: "document_start",
-      allFrames: false,
-      persistAcrossSessions: true,
-    },
-  ] as never);
-  return true;
-}
-
-export async function disableErrorCapture(): Promise<void> {
-  const existing = await browser.scripting.getRegisteredContentScripts({ ids: ERROR_SCRIPT_IDS });
-  if (existing.length) await browser.scripting.unregisterContentScripts({ ids: existing.map((s) => s.id) });
-}
-
 export function Errors() {
   const page = usePage();
   const toast = useToast();
   const errors = useInPage(readErrors, [], "MAIN");
-  const registered = useAsync(async () => (await browser.scripting.getRegisteredContentScripts({ ids: ERROR_SCRIPT_IDS })).length > 0, []);
+  const registered = useAsync(errorCaptureEnabled, []);
   const list = (errors.data?.errors ?? []) as CapturedError[];
   const agentMd = useMemo(
     () =>

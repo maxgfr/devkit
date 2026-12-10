@@ -79,5 +79,3 @@ export function clearErrors(): void {
   if (w.__devkitErrors) w.__devkitErrors.length = 0;
   window.postMessage({ __devkit: "errors", count: 0 }, "*");
 }
-
-export const ERROR_SCRIPT_IDS = ["devkit-errors-main", "devkit-errors-relay"];

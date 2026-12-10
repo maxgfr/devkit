@@ -4,6 +4,7 @@ import { DATA_AI_PAGE, isDataAiRequest, viewerMessage } from "../lib/data-ai";
 import { DATA_VIEWER_FILE, DATA_VIEWER_MESSAGE } from "../lib/data-viewer";
 import { dataViewerAuto } from "../lib/data-viewer-settings";
 import { loadEnvs, matchEnv, showRibbon } from "../lib/envs";
+import { restoreErrorCapture } from "../lib/error-capture";
 import { handleFetchText, isFetchTextRequest, verifiedPageOrigin } from "../lib/fetch-text";
 import { JSON_VIEWER_SCRIPT_IDS } from "../lib/json-viewer";
 import { installMockSession } from "../lib/mock-session";
@@ -11,6 +12,7 @@ import { hasPermission } from "../lib/permissions";
 import { PENDING_ROUTE_KEY, type Route } from "../lib/panels";
 import { registerRecorder } from "../lib/recorder";
 import { registerRedirects } from "../lib/redirects-bg";
+import { restoreRepoDepsBox } from "../lib/repo-deps-box";
 import { loadPackageInfo, type PackageInfoMessage } from "../lib/repo-deps-info";
 
 const MENU = {
@@ -72,8 +74,19 @@ async function unregisterLegacyDataViewer() {
   if (legacy.length) await browser.scripting.unregisterContentScripts({ ids: legacy.map((s) => s.id) });
 }
 
+/**
+ * Chromium drops scripts registered at runtime when the extension updates: register the opt-ins the user turned on
+ * again. Runs on every service worker start (cheap, and a no-op once registered) and when access is granted back.
+ */
+function restoreOptIns() {
+  restoreRepoDepsBox().catch(() => undefined);
+  restoreErrorCapture().catch(() => undefined);
+}
+
 export default defineBackground(() => {
   installMockSession();
+  restoreOptIns();
+  browser.permissions.onAdded.addListener(restoreOptIns);
   browser.runtime.onInstalled.addListener(({ reason }) => {
     createMenus();
     browser.sidePanel.setPanelBehavior({ openPanelOnActionClick: false }).catch(() => undefined);
