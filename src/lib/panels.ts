@@ -203,13 +203,21 @@ export const PANELS: PanelDef[] = [
     keywords: "crawl sitemap bulk multiple pages seo audit jsonld audit spider site audit duplicate titles screaming frog",
   },
   {
+    id: "code-review",
+    category: "inspect",
+    title: "Code review",
+    short: "Review",
+    description: "Walk through changes, filter files or ask your model to review a diff",
+    keywords: "pull request merge PR MR github gitlab codeberg forgejo gitea AI diff tests guided",
+  },
+  {
     id: "repo-deps",
     category: "inspect",
     title: "Repo dependencies",
     short: "Deps",
-    description: "Packages a GitHub or GitLab folder declares, with descriptions and registry links",
+    description: "Packages a repository folder declares, with descriptions and registry links",
     keywords:
-      "npmhub dependencies package.json npm pypi requirements pyproject poetry cargo crates go.mod composer packagist gemfile rubygems github gitlab repository",
+      "npmhub dependencies package.json npm pypi requirements pyproject poetry cargo crates go.mod composer packagist gemfile rubygems github gitlab codeberg gitea forgejo maven gradle nuget repository",
   },
   {
     id: "agent-tools",

@@ -12,7 +12,8 @@ import { hasPermission } from "../lib/permissions";
 import { PENDING_ROUTE_KEY, type Route } from "../lib/panels";
 import { registerRecorder } from "../lib/recorder";
 import { registerRedirects } from "../lib/redirects-bg";
-import { restoreRepoDepsBox } from "../lib/repo-deps-box";
+import { defaults, FORGE_KEY, type ForgeSettings } from "../lib/forge";
+import { migrateRepoDepsBox } from "../lib/repo-deps-box";
 import { loadPackageInfo, type PackageInfoMessage } from "../lib/repo-deps-info";
 
 const MENU = {
@@ -79,12 +80,23 @@ async function unregisterLegacyDataViewer() {
  * again. Runs on every service worker start (cheap, and a no-op once registered) and when access is granted back.
  */
 function restoreOptIns() {
-  restoreRepoDepsBox().catch(() => undefined);
   restoreErrorCapture().catch(() => undefined);
 }
 
 export default defineBackground(() => {
   installMockSession();
+  migrateRepoDepsBox().catch(() => undefined);
+  browser.runtime.onMessage.addListener((message, sender) => {
+    if (!sender.tab?.id || sender.frameId !== 0) return;
+    if (message?.type === "devkit:forge")
+      browser.scripting.executeScript({ target: { tabId: sender.tab.id }, files: ["/forge.js"] }).catch(() => undefined);
+    if (message?.type === "devkit:review-open")
+      openPanel(sender.tab.windowId, {
+        panel: "code-review",
+        params: { file: message.file ?? "", mode: message.mode, at: String(Date.now()), tab: String(sender.tab.id) },
+      });
+    if (message?.type === "devkit:forge-options") browser.runtime.openOptionsPage();
+  });
   restoreOptIns();
   browser.permissions.onAdded.addListener(restoreOptIns);
   browser.runtime.onInstalled.addListener(({ reason }) => {
@@ -180,11 +192,14 @@ export default defineBackground(() => {
     return true;
   });
 
-  // The Dependencies box on GitHub / GitLab pages asks here: the registries allow any origin, and the answers are
+  // The Dependencies box on repository pages asks here: the registries allow any origin, and the answers are
   // cached in storage.session, which content scripts cannot read.
   browser.runtime.onMessage.addListener((message: PackageInfoMessage, _sender, sendResponse) => {
     if (message?.type !== "devkit:package-info" || !Array.isArray(message.deps)) return;
-    loadPackageInfo(message.deps).then(sendResponse, () => sendResponse({}));
+    browser.storage.local
+      .get(FORGE_KEY)
+      .then((s) => (((s[FORGE_KEY] as ForgeSettings | undefined)?.enrich ?? defaults.enrich) ? loadPackageInfo(message.deps) : {}))
+      .then(sendResponse, () => sendResponse({}));
     return true;
   });
 

@@ -8,15 +8,8 @@ import {
   errorCaptureEnabled,
   restoreErrorCapture,
 } from "../src/lib/error-capture";
-import {
-  disableRepoDepsBox,
-  enableRepoDepsBox,
-  REPO_DEPS_BOX_KEY,
-  REPO_DEPS_SCRIPT_ID,
-  repoDepsBoxEnabled,
-  restoreRepoDepsBox,
-} from "../src/lib/repo-deps-box";
-
+import { migrateRepoDepsBox } from "../src/lib/repo-deps-box";
+import { defaults, FORGE_KEY } from "../src/lib/forge";
 // fake-browser does not implement scripting or permissions: an in-memory registry and a granted switch stand in.
 let registered: Map<string, { id: string }>;
 let granted: boolean;
@@ -43,69 +36,20 @@ beforeEach(() => {
 
 const flag = async (key: string) => (await fakeBrowser.storage.local.get(key))[key];
 
-describe("repo deps box opt-in", () => {
-  it("enable stores the flag and registers the script", async () => {
-    expect(await enableRepoDepsBox()).toBe(true);
-    expect(await flag(REPO_DEPS_BOX_KEY)).toBe(true);
-    expect([...registered.keys()]).toEqual([REPO_DEPS_SCRIPT_ID]);
-    expect(await repoDepsBoxEnabled()).toBe(true);
-  });
-  it("enable without the permission stores nothing", async () => {
-    granted = false;
-    expect(await enableRepoDepsBox()).toBe(false);
-    expect(await flag(REPO_DEPS_BOX_KEY)).toBeUndefined();
+describe("repository detector migration", () => {
+  it.each([true, false])("preserves an explicit %s and retires the old injection", async (packages) => {
+    registered.set("devkit-repo-deps", { id: "devkit-repo-deps" });
+    await fakeBrowser.storage.local.set({ repoDepsBox: packages });
+    await migrateRepoDepsBox();
+    await migrateRepoDepsBox();
     expect(registered.size).toBe(0);
+    expect(await flag(FORGE_KEY)).toEqual({ ...defaults, packages });
+    expect(await flag("repoDepsBox")).toBeUndefined();
   });
-  it("restore registers again after an update dropped the script", async () => {
-    await enableRepoDepsBox();
-    registered.clear();
-    expect(await repoDepsBoxEnabled()).toBe(false);
-    await restoreRepoDepsBox();
-    expect([...registered.keys()]).toEqual([REPO_DEPS_SCRIPT_ID]);
-    expect(await repoDepsBoxEnabled()).toBe(true);
-  });
-  it("restore does nothing when the user never turned it on", async () => {
-    await restoreRepoDepsBox();
-    expect(registered.size).toBe(0);
-  });
-  it("restore never prompts and skips when the permission was revoked, keeping the flag", async () => {
-    await enableRepoDepsBox();
-    registered.clear();
-    granted = false;
-    await restoreRepoDepsBox();
-    expect(registered.size).toBe(0);
-    expect(fakeBrowser.permissions.request).not.toHaveBeenCalled();
-    expect(await flag(REPO_DEPS_BOX_KEY)).toBe(true);
-    expect(await repoDepsBoxEnabled()).toBe(false);
-  });
-  it("restore is idempotent, also when two run at once", async () => {
-    await enableRepoDepsBox();
-    const register = vi.mocked(fakeBrowser.scripting.registerContentScripts);
-    register.mockClear();
-    await restoreRepoDepsBox();
-    expect(register).not.toHaveBeenCalled();
-    registered.clear();
-    await Promise.all([restoreRepoDepsBox(), restoreRepoDepsBox()]);
-    expect([...registered.keys()]).toEqual([REPO_DEPS_SCRIPT_ID]);
-  });
-  it("restore adopts a registration left by an older version without the flag, even without the permission", async () => {
-    registered.set(REPO_DEPS_SCRIPT_ID, { id: REPO_DEPS_SCRIPT_ID });
-    granted = false;
-    expect(await repoDepsBoxEnabled()).toBe(false);
-    await restoreRepoDepsBox();
-    expect(await flag(REPO_DEPS_BOX_KEY)).toBe(true);
-    expect(await repoDepsBoxEnabled()).toBe(true);
-  });
-  it("disable clears the flag and unregisters", async () => {
-    await enableRepoDepsBox();
-    await disableRepoDepsBox();
-    expect(await flag(REPO_DEPS_BOX_KEY)).toBeUndefined();
-    expect(registered.size).toBe(0);
-    await restoreRepoDepsBox();
-    expect(registered.size).toBe(0);
+  it("enables packages, review and registry lookups by default", () => {
+    expect(defaults).toMatchObject({ packages: true, review: true, enrich: true });
   });
 });
-
 describe("error capture opt-in", () => {
   const ids = ERROR_CAPTURE.scripts.map((s) => s.id);
   it("enable stores the flag and registers both scripts, the recorder in the MAIN world", async () => {

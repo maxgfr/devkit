@@ -27,7 +27,7 @@
     </header>
     <main id="main" class="policy">
       <h1>Privacy policy</h1>
-      <p>Last updated: December 2, 2026. Applies to the devkit Chrome extension.</p>
+      <p>Last updated: December 17, 2026. Applies to the devkit Chrome extension.</p>
 
       <h2>The short version</h2>
       <p>
@@ -84,9 +84,7 @@
           browser, as any visit would. "Trace a URL" in Redirect path requests the URL you enter and the redirects it answers with, the same way.
         </li>
         <li>
-          <strong>Repository dependencies.</strong> On a GitHub or GitLab repository page, devkit reads its manifest files from that site with your
-          session, then asks the public registries (npm, PyPI, crates.io, Packagist, RubyGems) for each package's description by its name. These
-          requests carry package names only.
+          <strong>Code hosting.</strong> On GitHub, GitLab, Codeberg, Forgejo and Gitea, including self-hosted instances, devkit reads repository manifests with your existing site access. It uses loaded changes to offer filters and local review hints. Both features can be turned off in Options. Review progress is stored locally as fingerprints of files and changes. Package links open when clicked. Registry descriptions are on by default and can be disabled independently in Options. While enabled, devkit sends package names, including names from private repositories, to npm, PyPI, crates.io, Packagist or RubyGems. When you select Send for analysis, the selected file paths and diff lines go to your configured AI provider after detected secrets are masked. Check the preview before sending.
         </li>
         <li>
           <strong>Field data (CrUX).</strong> Only when you have saved a Chrome UX Report API key in Options and open the Performance panel, devkit
@@ -103,7 +101,7 @@
       <h2>What devkit does not do</h2>
       <ul>
         <li>It does not sell or share data, and does not use it for advertising, credit or any purpose other than the feature you are using.</li>
-        <li>It does not track your browsing. Access to all sites is asked at install so data pages (JSON, XML, CSV, YAML) open formatted: on other pages devkit only checks whether the tab holds such a document, and nothing leaves your browser. You can turn the viewer off in the options and limit site access from Chrome's extension page.</li>
+        <li>It does not track your browsing. Access to all sites enables automatic formatting of data documents and detection of code hosting sites from the domain and page markup. You can turn these features off in Options and restrict site access in Chrome.</li>
         <li>It does not load or run remote code.</li>
       </ul>
 

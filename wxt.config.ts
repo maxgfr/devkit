@@ -13,7 +13,7 @@ export default defineConfig({
   vite: () => ({ build: { minify: false } }),
   hooks: {
     // WXT turns the matches of content scripts into host_permissions. "<all_urls>" stays (it is asked at
-    // install); github.com and gitlab.com, the matches of the runtime-registered Dependencies box, are
+    // install); any redundant forge-specific matches are
     // covered by it, so drop them, and list each pattern once.
     "build:manifestGenerated": (_wxt, manifest) => {
       const covered = new Set(["https://github.com/*", "https://gitlab.com/*"]);
