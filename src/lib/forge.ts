@@ -19,7 +19,7 @@ export const forges: Record<RepoHost, ForgeAdapter> = {
     listing: '[data-testid="directory-content"], table[aria-labelledby="folders-and-files"]',
     readme: '#readme, [data-testid="readme"], article.markdown-body',
     files:
-      '.js-file, [data-details-container-group="file"], [data-testid="diff-file"], [data-testid="diff-entry"], [id^="diff-"][data-file-path], [class*="DiffEntry-module__diffEntryContainer"], [data-testid="diff-file-container"], [data-testid="diff-file-wrapper"], [id^="diff-"]:has(> [class*="DiffFileHeader"])',
+      '[role="region"][aria-labelledby^="heading-"], table[data-diff-anchor], table[aria-label^="Diff for:"], .js-file, [data-details-container-group="file"], [data-testid="diff-file"], [data-testid="diff-entry"], [id^="diff-"][data-file-path], [class*="DiffEntry-module__diffEntryContainer"], [data-testid="diff-file-container"], [data-testid="diff-file-wrapper"], [id^="diff-"]:has(> [class*="DiffFileHeader"])',
     review: /^(.+\/pull\/\d+)(?:\/(?:files|changes)(?:\/[\da-f]+)?)?\/?$/,
     changes: "/files",
   },

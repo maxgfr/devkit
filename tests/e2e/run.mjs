@@ -2029,6 +2029,36 @@ try {
   await panel.getByRole("button", { name: "src/cart.ts · R8" }).click();
   await review.getByRole("button", { name: "Show all" }).click();
   check("review: restores the native file", await site.locator('[data-path="tests/cart.test.ts"]').isVisible());
+  const changesUrl = base + "/acme/shop/pull/289/changes";
+  await site.route(changesUrl, (route) =>
+    route.fulfill({
+      contentType: "text/html",
+      body: `<meta property="og:site_name" content="GitHub">
+        <ul role="tree"><li><a href="#diff-a">cart.ts</a></li><li><a href="#diff-b">cart.test.ts</a></li></ul>
+        <div role="region" aria-labelledby="heading-a">
+          <h3 id="heading-a"><a href="#diff-a">src/cart.ts</a></h3>
+          <table data-diff-anchor="diff-a" aria-label="Diff for: src/cart.ts"><tr class="diff-line-row">
+            <td data-line-anchor="diff-aL8"><span class="diff-text-marker">-</span><div class="diff-text-inner">old</div></td>
+            <td data-line-anchor="diff-aR9"><span class="diff-text-marker">+</span><div class="diff-text-inner">new</div></td>
+          </tr></table>
+        </div>`,
+    }),
+  );
+  await site.goto(changesUrl);
+  await review.getByText(/1 file not loaded/).waitFor();
+  check("review: GitHub changes reads both sides of the split grid", (await review.locator("section").innerText()).includes("+1 −1"));
+  await site.evaluate(() => {
+    document.body.insertAdjacentHTML(
+      "beforeend",
+      '<div role="region" aria-labelledby="heading-b"><h3 id="heading-b"><a href="#diff-b">tests/cart.test.ts</a></h3></div>',
+    );
+  });
+  await review.getByText("0 / 2 reviewed").waitFor();
+  await review.getByPlaceholder("Path, folder or *.ts").fill("src/");
+  check(
+    "review: GitHub changes filters the entire lazy file",
+    (await site.locator('[aria-labelledby="heading-b"]').isHidden()) && (await review.count()) === 1,
+  );
   for (const forge of ["GitLab", "Forgejo", "Gitea", "Codeberg"]) {
     const lab = forge === "GitLab";
     const url =

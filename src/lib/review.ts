@@ -75,6 +75,15 @@ export function pathMatch(path: string, patterns: string) {
     });
 }
 
+// GitHub renders each React diff as a named region. Collapsed files keep the
+// heading, but their grid and its accessible name disappear.
+function githubPath(node: HTMLElement) {
+  const table = node.matches("table") ? node : node.querySelector("table[data-diff-anchor], table[aria-label^='Diff for:']");
+  const label = table?.getAttribute("aria-label")?.match(/^Diff for: (.+?)(?: \(showing [\d,-]+ of [\d,]+ items\))?$/)?.[1];
+  const heading = node.querySelector('h2 a[href*="#diff-"], h3 a[href*="#diff-"], h4 a[href*="#diff-"]');
+  return (label || heading?.textContent)?.replace(/^[\u200e\u200f]|[\u200e\u200f]$/g, "");
+}
+
 function pathFor(node: HTMLElement) {
   try {
     if (node.dataset.fileData) {
@@ -106,12 +115,43 @@ function readLines(node: HTMLElement) {
   const hunks: DiffHunk[] = [];
   let added = 0,
     removed = 0,
-    partial = false;
+    partial = !!node.querySelector('table[aria-label*="(showing "]');
   let last = 0;
+  function append(row: HTMLElement, id: string, change: ReviewLine["change"], text: string) {
+    if (rows.has(id)) return;
+    const n = Number(id.slice(1));
+    if (
+      !hunks.length ||
+      last === -1 ||
+      (n > last + 1 && change !== "-") ||
+      row.previousElementSibling?.matches(".rd-hunk-header, .tag-code, .js-expandable-line, .match")
+    )
+      hunks.push({ lines: [] });
+    last = n;
+    rows.set(id, row);
+    if (change === "+") added++;
+    if (change === "-") removed++;
+    if (text.length > 4000) partial = true;
+    hunks.at(-1)!.lines.push({ id, change, text: text.slice(0, 4000).replace(/\n$/, "") });
+  }
   for (const row of node.querySelectorAll<HTMLElement>("tr, [data-diff-line]")) {
     if (row.closest(".discussion, .review-thread, .inline-comments, .add-comment")) continue;
-    if (row.querySelector(".blob-code-hunk,.blob-hunk,.rd-hunk-header-content,.line_content.match")) {
+    if (row.querySelector(".diff-hunk-cell,.blob-code-hunk,.blob-hunk,.rd-hunk-header-content,.line_content.match")) {
       last = -1;
+      continue;
+    }
+    // React uses the same L/R anchors in unified and split views. Only keep
+    // the right copy of unchanged context, even when old/new numbers differ.
+    if (row.matches(".diff-line-row")) {
+      for (const cell of row.querySelectorAll<HTMLElement>("td[data-line-anchor]")) {
+        const id = cell.dataset.lineAnchor?.match(/[LR]\d+$/)?.[0];
+        const code = cell.querySelector(".diff-text-inner");
+        if (!id || !code) continue;
+        const marker = cell.querySelector(".diff-text-marker")?.textContent;
+        const change = marker === "+" || marker === "-" ? marker : " ";
+        if (change === " " && id.startsWith("L")) continue;
+        append(row, id, change, code.textContent ?? "");
+      }
       continue;
     }
     const numbers = [...row.querySelectorAll<HTMLElement>("[data-line-number], [data-line-num], [data-linenumber], .old_line, .new_line")];
@@ -137,21 +177,8 @@ function readLines(node: HTMLElement) {
       const n = cells.length > 1 ? num(numbers[index]) : change === "-" ? num(numbers[0]) : num(numbers.at(-1)) || num(numbers[0]);
       if (!n || cell.matches(".empty-cell,.empty,.blob-hunk")) continue;
       const id = (change === "-" ? "L" : "R") + n;
-      if (rows.has(id)) continue;
       const text = (cell.querySelector(".blob-code-inner,.rd-line-text,.line,.code-inner,[data-code-marker]") ?? cell).textContent ?? "";
-      if (
-        !hunks.length ||
-        last === -1 ||
-        (n > last + 1 && change !== "-") ||
-        row.previousElementSibling?.matches(".rd-hunk-header, .tag-code, .js-expandable-line, .match")
-      )
-        hunks.push({ lines: [] });
-      last = n;
-      rows.set(id, row);
-      if (change === "+") added++;
-      if (change === "-") removed++;
-      if (text.length > 4000) partial = true;
-      hunks.at(-1)!.lines.push({ id, change, text: text.slice(0, 4000).replace(/\n$/, "") });
+      append(row, id, change, text);
     }
   }
   partial ||=
@@ -170,8 +197,10 @@ export type DiffCache = WeakMap<HTMLElement, ReturnType<typeof readLines>>;
 export function readReview(host: RepoHost, root: ParentNode = document, cache?: DiffCache): MountedFile[] {
   const files: MountedFile[] = [];
   const seen = new Set<string>();
-  for (const node of root.querySelectorAll<HTMLElement>(forges[host].files)) {
-    const path = pathFor(node);
+  for (const candidate of root.querySelectorAll<HTMLElement>(forges[host].files)) {
+    const react = host === "github" && candidate.matches('table, [role="region"]');
+    const node = react ? (candidate.closest<HTMLElement>('[role="region"]') ?? candidate) : candidate;
+    const path = react ? githubPath(node) : pathFor(node);
     if (!path || seen.has(path)) continue;
     seen.add(path);
     const category = classify(path);

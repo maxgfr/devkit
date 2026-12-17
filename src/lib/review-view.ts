@@ -199,10 +199,10 @@ export function reviewController() {
         .querySelector<HTMLAnchorElement>('a[href*="/blob/"], a[href*="/src/commit/"]')
         ?.href.match(/\/(?:blob|src\/commit)\/([a-f0-9]{40})\//)?.[1];
     const stamps = next.map((f) => hash(JSON.stringify([commit, f.path, f.hunks])));
-    unloaded = Math.max(
-      0,
-      document.querySelectorAll('[data-tree-entry-type="file"], #diff-file-tree a[href^="#diff-"]').length - next.length,
-    );
+    const listed =
+      document.querySelectorAll('[data-tree-entry-type="file"], #diff-file-tree a[href^="#diff-"]').length ||
+      document.querySelectorAll('[role="tree"] a[href*="#diff-"]').length;
+    unloaded = Math.max(0, listed - next.length);
     const nextSignature = JSON.stringify([unloaded, next.map((f, i) => [stamps[i], f.discussion, f.partial])]);
     if (panel?.isConnected && nextSignature === signature && next.every((f, i) => f.node === files[i]?.node)) {
       for (const [i, f] of next.entries()) files[i]!.rows = f.rows;
@@ -362,7 +362,7 @@ export function reviewController() {
       bar.value = done;
       summary.textContent =
         `${shown.length} visible · ${hidden.size} hidden · +${shown.reduce((n, f) => n + f.added, 0)} −${shown.reduce((n, f) => n + f.removed, 0)} · Loaded changes only` +
-        (unloaded ? ` · ${unloaded} files not loaded` : "") +
+        (unloaded ? ` · ${unloaded} file${unloaded === 1 ? "" : "s"} not loaded` : "") +
         (protectedCount ? ` · Kept ${protectedCount} with discussions visible` : "") +
         (files.some((f) => f.partial) ? " · Some diffs unavailable or incomplete" : "");
       menu.hidden = !showFilters;

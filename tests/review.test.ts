@@ -68,6 +68,35 @@ function page(html: string) {
 const file = (path: string, text: string) =>
   `<div class="js-file" data-path="${path}"><table><tr><td data-line-number="5"></td><td class="blob-code blob-code-addition">${text}</td></tr></table></div>`;
 describe("local review", () => {
+  it.each(["split", "unified"])("reads GitHub React %s diffs with exact anchors and context only once", (mode) => {
+    const cell = (id: string, marker: string, code: string) =>
+      `<td class="diff-text-cell" data-line-anchor="diff-abc${id}"><code><span class="diff-text-marker">${marker}</span><div class="diff-text-inner">${code}</div></code></td>`;
+    const old = cell("L17", "-", "old");
+    const added = cell("R20", "+", "<span>export</span> const x = 1");
+    const root = page(`<div role="region" aria-labelledby="heading-abc">
+      <h3 id="heading-abc"><a href="#diff-abc"><code>\u200esrc/app.ts\u200e</code></a></h3>
+      <table data-diff-anchor="diff-abc" aria-label="Diff for: src/app.ts (showing 0-500 of 3846 items)">
+        <tr class="diff-line-row">${mode === "split" ? cell("L16", "", "context") : ""}${cell("R19", "", "context")}</tr>
+        <tr class="diff-line-row">${old}${mode === "split" ? "" : '</tr><tr class="diff-line-row">'}${added}</tr>
+      </table></div>`);
+    const files = readReview("github", root);
+    expect(files).toHaveLength(1);
+    expect(files[0]?.node).toBe(root.firstElementChild);
+    expect(files[0]).toMatchObject({
+      path: "src/app.ts",
+      added: 1,
+      removed: 1,
+      partial: true,
+      hints: [{ line: "R20" }, { label: "No matching test detected" }],
+    });
+    expect(files[0]?.hunks.flatMap((h) => h.lines)).toEqual([
+      { id: "R19", change: " ", text: "context" },
+      { id: "L17", change: "-", text: "old" },
+      { id: "R20", change: "+", text: "export const x = 1" },
+    ]);
+    root.querySelector("table")!.remove();
+    expect(readReview("github", root)).toMatchObject([{ path: "src/app.ts", partial: true, added: 0, removed: 0 }]);
+  });
   it("sorts contracts before tests, links related files and preserves discussion flags", () => {
     const files = readReview(
       "github",
