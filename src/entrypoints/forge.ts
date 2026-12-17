@@ -121,6 +121,8 @@ export default defineUnlistedScript(() => {
       "data-path",
       "href",
       "open",
+      "data-line-anchor",
+      "data-diff-anchor",
       "data-line-number",
       "data-line-num",
       "data-new-filename",

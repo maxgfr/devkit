@@ -2029,6 +2029,59 @@ try {
   await panel.getByRole("button", { name: "src/cart.ts · R8" }).click();
   await review.getByRole("button", { name: "Show all" }).click();
   check("review: restores the native file", await site.locator('[data-path="tests/cart.test.ts"]').isVisible());
+  await review.getByRole("button", { name: "Guided review", exact: true }).click();
+  await review.getByRole("button", { name: "Guided AI review", exact: true }).click();
+  await panel.locator('[aria-label="Review mode"] option:checked').filter({ hasText: "Guided AI review" }).waitFor({ state: "attached" });
+  check("review: guided mode opens with the correct selection", (await panel.getByLabel("Review mode").inputValue()) === "guided");
+  await panel.getByRole("button", { name: "Send for analysis" }).click();
+  await panel.getByText("Review fixture").waitFor();
+  await review.getByRole("button", { name: "Explain", exact: true }).first().click();
+  await panel.getByLabel("Change block").waitFor();
+  check(
+    "review: explain opens selected file",
+    (await panel.getByLabel("Review mode").inputValue()) === "explain" &&
+      (await panel.getByLabel("File", { exact: true }).inputValue()) === "src/cart.ts",
+  );
+  await panel.getByLabel("Change block").selectOption("0");
+  await panel.getByRole("button", { name: "Send for analysis" }).click();
+  await panel.getByText("Review fixture").waitFor();
+  check("review: explain single block analyzed locally", (await text()).includes("src/cart.ts · R8"));
+  await review.getByRole("button", { name: "AI review", exact: true }).nth(1).click();
+  await panel.locator('[aria-label="Review mode"] option:checked').filter({ hasText: "AI review" }).waitFor({ state: "attached" });
+  check("review: review selected file", (await panel.getByLabel("File", { exact: true }).inputValue()) === "src/cart.ts");
+  await panel.getByRole("button", { name: "Refresh", exact: true }).first().click();
+  await panel.getByText(/Preview · 3 files/).waitFor();
+  check("review: refreshed after restoring files", true);
+  const changesUrl = base + "/acme/shop/pull/289/changes";
+  await site.route(changesUrl, (route) =>
+    route.fulfill({
+      contentType: "text/html",
+      body: `<meta property="og:site_name" content="GitHub">
+        <ul role="tree"><li><a href="#diff-a">cart.ts</a></li><li><a href="#diff-b">cart.test.ts</a></li></ul>
+        <div role="region" aria-labelledby="heading-a">
+          <h3 id="heading-a"><a href="#diff-a">src/cart.ts</a></h3>
+          <table data-diff-anchor="diff-a" aria-label="Diff for: src/cart.ts"><tr class="diffLineRow__example">
+            <td data-line-anchor="diff-aL8"><span data-diff-text-marker>-</span><div data-diff-text-inner>old</div></td>
+            <td data-line-anchor="diff-aR9"><span data-diff-text-marker>+</span><div data-diff-text-inner>new</div></td>
+          </tr></table>
+        </div>`,
+    }),
+  );
+  await site.goto(changesUrl);
+  await review.getByText(/1 file not loaded/).waitFor();
+  check("review: GitHub changes reads both sides of the split grid", (await review.locator("section").innerText()).includes("+1 −1"));
+  await site.evaluate(() => {
+    document.body.insertAdjacentHTML(
+      "beforeend",
+      '<div role="region" aria-labelledby="heading-b"><h3 id="heading-b"><a href="#diff-b">tests/cart.test.ts</a></h3></div>',
+    );
+  });
+  await review.getByText("0 / 2 reviewed").waitFor();
+  await review.getByPlaceholder("Path, folder or *.ts").fill("src/");
+  check(
+    "review: GitHub changes filters the entire lazy file",
+    (await site.locator('[aria-labelledby="heading-b"]').isHidden()) && (await review.count()) === 1,
+  );
   for (const forge of ["GitLab", "Forgejo", "Gitea", "Codeberg"]) {
     const lab = forge === "GitLab";
     const url =
