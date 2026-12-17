@@ -97,6 +97,23 @@ describe("local review", () => {
     root.querySelector("table")!.remove();
     expect(readReview("github", root)).toMatchObject([{ path: "src/app.ts", partial: true, added: 0, removed: 0 }]);
   });
+  it("recognizes compact signed-in GitHub diffs without relying on CSS module names", () => {
+    const root = page(`<div role="region" aria-labelledby="heading-abc">
+      <table data-diff-anchor="diff-abc" aria-label="Diff for: dist/playwright.mjs">
+        <tr class="diffLineRow__abc">
+          <td data-line-number="1879">1879</td>
+          <td data-line-anchor="diff-abcL1879" data-line-number="1879"><code data-diff-type="deletion"><span data-diff-text-marker>-</span><div data-diff-text-inner>old</div></code></td>
+          <td data-line-number="1879">1879</td>
+          <td data-line-anchor="diff-abcR1879" data-line-number="1879"><code data-diff-type="addition"><span data-diff-text-marker></span><div data-diff-text-inner><span>new</span></div></code></td>
+        </tr>
+      </table></div>`);
+    const [file] = readReview("github", root);
+    expect(file).toMatchObject({ added: 1, removed: 1, partial: false });
+    expect(file?.hunks[0]?.lines).toEqual([
+      { id: "L1879", change: "-", text: "old" },
+      { id: "R1879", change: "+", text: "new" },
+    ]);
+  });
   it("sorts contracts before tests, links related files and preserves discussion flags", () => {
     const files = readReview(
       "github",

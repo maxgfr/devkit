@@ -142,13 +142,16 @@ function readLines(node: HTMLElement) {
     }
     // React uses the same L/R anchors in unified and split views. Only keep
     // the right copy of unchanged context, even when old/new numbers differ.
-    if (row.matches(".diff-line-row")) {
-      for (const cell of row.querySelectorAll<HTMLElement>("td[data-line-anchor]")) {
+    const anchored = row.querySelectorAll<HTMLElement>("td[data-line-anchor]");
+    if (anchored.length) {
+      for (const cell of anchored) {
         const id = cell.dataset.lineAnchor?.match(/[LR]\d+$/)?.[0];
-        const code = cell.querySelector(".diff-text-inner");
+        const code = cell.querySelector("[data-diff-text-inner], .diff-text-inner");
         if (!id || !code) continue;
-        const marker = cell.querySelector(".diff-text-marker")?.textContent;
-        const change = marker === "+" || marker === "-" ? marker : " ";
+        const mark = cell.querySelector<HTMLElement>("[data-diff-text-marker], .diff-text-marker");
+        const marker = mark?.textContent?.trim() || mark?.dataset.diffTextMarker;
+        const type = code.closest<HTMLElement>("[data-diff-type]")?.dataset.diffType?.toLowerCase();
+        const change = marker === "+" || type === "addition" ? "+" : marker === "-" || type === "deletion" ? "-" : " ";
         if (change === " " && id.startsWith("L")) continue;
         append(row, id, change, code.textContent ?? "");
       }
