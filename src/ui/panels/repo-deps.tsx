@@ -22,10 +22,10 @@ import {
   repoFileUrl,
   repoLabel,
 } from "../../lib/repo-deps";
-import { disableRepoDepsBox, enableRepoDepsBox, repoDepsBoxEnabled } from "../../lib/repo-deps-box";
+import { defaults, FORGE_KEY, overrideFor } from "../../lib/forge";
 import { INFO_LIMIT, loadPackageInfo } from "../../lib/repo-deps-info";
-import { Button, CopyButton, Empty, ErrorText, Notice, Section, useToast } from "../components";
-import { useAsync } from "../hooks";
+import { Button, CopyButton, Empty, ErrorText, Notice, Section } from "../components";
+import { useAsync, useStored } from "../hooks";
 import { AccessGate, usePage } from "../page";
 
 const SOURCE_LABEL: Record<NonNullable<Dependency["source"]>, string> = {
@@ -38,28 +38,31 @@ const SOURCE_LABEL: Record<NonNullable<Dependency["source"]>, string> = {
 const MANIFEST_NAMES = `${MANIFESTS.map((m) => m.file)
   .filter((f) => f !== "requirements-dev.txt")
   .join(", ")
-  .replace("requirements.txt", "requirements*.txt")}`;
+  .replace("requirements.txt", "requirements*.txt")}, *.csproj, *.fsproj, *.vbproj`;
 
 export function RepoDeps() {
   const page = usePage();
+  const [prefs, , ready] = useStored(FORGE_KEY, defaults);
   const onForge = parseRepoUrl(page.url) !== null;
   const state = useAsync(async () => {
     const tabId = page.tabId;
-    if (tabId === undefined || !page.canScript) return null;
+    if (!ready || tabId === undefined || !page.canScript) return null;
     try {
-      const facts = await runInTab(tabId, readRepoPage);
+      const host = overrideFor(prefs.domains, new URL(page.url).host);
+      if (host === "off") return null;
+      const facts = await runInTab(tabId, readRepoPage, [host ?? null]);
       return await loadRepoDeps(page.url, facts, (files, max) => runInTab(tabId, fetchRepoFiles, [files, max]));
     } catch (e) {
       throw new Error(injectionError(e));
     }
-  }, [page.tabId, page.url, page.canScript]);
+  }, [page.tabId, page.url, page.canScript, prefs.domains, ready]);
   const data = state.data;
 
   const [info, setInfo] = useState<Record<string, PackageInfo>>({});
   useEffect(() => {
     setInfo({});
     const deps = data?.manifests.flatMap((m) => m.deps) ?? [];
-    if (!deps.length) return;
+    if (!prefs.enrich || !deps.length) return;
     let live = true;
     loadPackageInfo(deps, (next) => {
       if (live) setInfo(next);
@@ -67,7 +70,7 @@ export function RepoDeps() {
     return () => {
       live = false;
     };
-  }, [data]);
+  }, [data, prefs.enrich]);
 
   const [query, setQuery] = useState("");
   const md = useMemo(() => (data ? depsMarkdown(data.loc, data.manifests, info) : ""), [data, info]);
@@ -137,8 +140,8 @@ export function RepoDeps() {
 function NotARepo() {
   return (
     <Empty>
-      Open a repository or folder page on GitHub or GitLab (github.com, gitlab.com, GitHub Enterprise, a self-hosted GitLab): devkit lists
-      the dependencies its {MANIFEST_NAMES} declare, with each package's description and links.
+      Open a repository or folder page on GitHub, GitLab, Codeberg, Forgejo or Gitea (including self-hosted sites): devkit lists the
+      dependencies its {MANIFEST_NAMES} declare, with package links and optional registry descriptions.
     </Empty>
   );
 }
@@ -163,6 +166,7 @@ function Summary({
   loading: boolean;
 }) {
   const deps = manifests.flatMap((m) => m.deps);
+  const [prefs] = useStored(FORGE_KEY, defaults);
   const lookups = new Set(deps.filter((d) => registryUrl(d)).map(packageKey));
   const known = [...lookups].filter((k) => info[k]).length;
   const go = deps.some((d) => d.ecosystem === "go");
@@ -186,7 +190,7 @@ function Summary({
         {loc.ref ? <span className="pill">{loc.ref}</span> : <span className="pill">default branch</span>}
         <span className="muted">
           {manifests.length} manifest{manifests.length === 1 ? "" : "s"}
-          {lookups.size
+          {prefs.enrich && lookups.size
             ? ` · descriptions ${known}/${Math.min(lookups.size, INFO_LIMIT)}${lookups.size > INFO_LIMIT ? ` (first ${INFO_LIMIT} packages)` : ""}`
             : ""}
         </span>
@@ -302,42 +306,20 @@ function DepRow({ dep, info }: { dep: Dependency; info: PackageInfo | undefined 
   );
 }
 
-/** Turns the in-page box on github.com / gitlab.com on or off. */
 function BoxToggle() {
-  const toast = useToast();
-  const on = useAsync(repoDepsBoxEnabled, []);
+  const [prefs, save] = useStored(FORGE_KEY, defaults);
   return (
-    <Section
-      title="On GitHub and GitLab pages"
-      hint="Adds a Dependencies box below the README of github.com and gitlab.com repositories and folders. Asks for access to those two sites only."
-    >
-      <div className="row">
-        <span className="grow small">{on.data ? "On" : "Off"}</span>
-        {on.data ? (
-          <Button
-            size="small"
-            onClick={async () => {
-              await disableRepoDepsBox();
-              on.run();
-            }}
-          >
-            Turn off
-          </Button>
-        ) : (
-          <Button
-            size="small"
-            variant="primary"
-            onClick={async () => {
-              if (await enableRepoDepsBox()) {
-                toast("Reload the GitHub or GitLab page to see the box.");
-                on.run();
-              } else toast("Needs access to github.com and gitlab.com.", true);
-            }}
-          >
-            Turn on
-          </Button>
-        )}
-      </div>
+    <Section title="Code hosting">
+      <p>
+        <label>
+          <input type="checkbox" checked={prefs.packages} onChange={(e) => save({ ...prefs, packages: e.target.checked })} /> Show packages
+          below the README
+        </label>
+      </p>
+      <label>
+        <input type="checkbox" checked={prefs.enrich} onChange={(e) => save({ ...prefs, enrich: e.target.checked })} /> Send package names
+        to public registries for descriptions on all repositories, including private ones
+      </label>
     </Section>
   );
 }

@@ -320,12 +320,20 @@
     "keywords": "crawl sitemap bulk multiple pages seo audit jsonld audit spider site audit duplicate titles screaming frog"
   },
   {
+    "id": "code-review",
+    "kind": "panel",
+    "category": "inspect",
+    "title": "Code review",
+    "description": "Walk through changes, filter files or ask your model to review a diff",
+    "keywords": "pull request merge PR MR github gitlab codeberg forgejo gitea AI diff tests guided"
+  },
+  {
     "id": "repo-deps",
     "kind": "panel",
     "category": "inspect",
     "title": "Repo dependencies",
-    "description": "Packages a GitHub or GitLab folder declares, with descriptions and registry links",
-    "keywords": "npmhub dependencies package.json npm pypi requirements pyproject poetry cargo crates go.mod composer packagist gemfile rubygems github gitlab repository"
+    "description": "Packages a repository folder declares, with descriptions and registry links",
+    "keywords": "npmhub dependencies package.json npm pypi requirements pyproject poetry cargo crates go.mod composer packagist gemfile rubygems github gitlab codeberg gitea forgejo maven gradle nuget repository"
   },
   {
     "id": "agent-tools",

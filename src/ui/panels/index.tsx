@@ -58,6 +58,7 @@ export const PANEL_COMPONENTS: Record<string, ComponentType<PanelProps>> = {
   "site-files": SiteFiles,
   crawl: SiteCrawl,
   "repo-deps": RepoDeps,
+  "code-review": lazy(() => import("./review")),
   "agent-tools": AgentTools,
   "agent-readiness": AgentReadiness,
   external: External,

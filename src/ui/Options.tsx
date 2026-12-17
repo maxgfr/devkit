@@ -8,7 +8,7 @@ import { Button, download, Notice, Section, ToastProvider, useToast } from "./co
 import { useAsync, useStored } from "./hooks";
 import { CruxSettings } from "./panels/crux";
 import { disableErrorCapture, enableErrorCapture, errorCaptureEnabled } from "../lib/error-capture";
-import { disableRepoDepsBox, enableRepoDepsBox, repoDepsBoxEnabled } from "../lib/repo-deps-box";
+import { defaults, FORGE_KEY } from "../lib/forge";
 
 const AiSettings = lazy(() => import("./panels/ai").then((m) => ({ default: m.AiSettings })));
 
@@ -180,34 +180,38 @@ function JsonViewer() {
   );
 }
 
-function RepoDepsBox() {
-  const toast = useToast();
-  const state = useAsync(repoDepsBoxEnabled, []);
+function CodeHosting() {
+  const [prefs, save] = useStored(FORGE_KEY, defaults);
   return (
-    <Section
-      title="Dependencies on GitHub / GitLab"
-      hint="Adds a Dependencies box below the README of github.com and gitlab.com repositories and folders, like npmhub: npm, PyPI, crates.io, Go, Packagist and RubyGems packages with their descriptions and links."
-    >
-      <div className="row">
-        <span className="grow">{state.data ? "On" : "Off"}</span>
-        {state.data ? (
-          <Button
-            onClick={async () => {
-              await disableRepoDepsBox();
-              state.run();
-            }}
-          >
-            Turn off
-          </Button>
-        ) : (
-          <Button
-            variant="primary"
-            onClick={async () => ((await enableRepoDepsBox()) ? state.run() : toast("Needs access to github.com and gitlab.com.", true))}
-          >
-            Turn on
-          </Button>
-        )}
-      </div>
+    <Section title="Code hosting" hint="GitHub, GitLab, Codeberg, Forgejo and Gitea, including self-hosted sites.">
+      {(
+        [
+          ["packages", "Show packages below the README or file list"],
+          ["review", "Show review tools on pull and merge requests"],
+          ["enrich", "Send package names to public registries for descriptions and latest versions, including on private repositories"],
+        ] as const
+      ).map(([key, title]) => (
+        <p key={key}>
+          <label>
+            <input type="checkbox" checked={prefs[key]} onChange={(e) => save({ ...prefs, [key]: e.target.checked })} /> {title}
+          </label>
+        </p>
+      ))}
+      <label>
+        Domain overrides
+        <textarea
+          rows={4}
+          value={prefs.domains}
+          placeholder={"git.example.com gitlab\ncode.example.org off"}
+          onChange={(e) => save({ ...prefs, domains: e.target.value })}
+        />
+      </label>
+      <p className="small muted">One host per line, followed by github, gitlab, forgejo, gitea or off. A host alone disables page tools.</p>
+      <label>
+        Hide paths matching
+        <input value={prefs.pattern} placeholder="vendor/*, *.snap" onChange={(e) => save({ ...prefs, pattern: e.target.value })} />
+      </label>
+      <Button onClick={() => save({ ...prefs, hidden: [], pattern: "" })}>Reset review filters</Button>
     </Section>
   );
 }
@@ -270,7 +274,7 @@ export function OptionsApp() {
         <Permissions />
         <Capture />
         <JsonViewer />
-        <RepoDepsBox />
+        <CodeHosting />
         <Backup />
         <Section title="Keyboard shortcuts">
           <Notice>

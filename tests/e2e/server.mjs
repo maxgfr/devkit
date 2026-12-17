@@ -659,6 +659,10 @@ const server = http.createServer((req, res) => {
       const user = json.messages.filter((m) => m.role === "user").at(-1);
       const content = typeof user.content === "string" ? user.content : user.content.map((p) => p.text ?? "").join("");
       lastAiContext = content;
+      if (content.startsWith('File 0 "src/cart.ts"')) {
+        const item = { file: 0, line: "R8", priority: "info", title: "Review fixture", detail: "Check the interface." };
+        return sse(res, JSON.stringify([item, { ...item, line: "R999" }]));
+      }
       const title = /Title: (.*)/.exec(content)?.[1] ?? "?";
       const hasText = content.includes("best mug");
       const element = /## UI element: `<(\w+)>`/.exec(content)?.[1] ?? "none";

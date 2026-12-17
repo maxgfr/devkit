@@ -1837,6 +1837,8 @@ try {
   );
   await site.goto(`${base}/acme/shop/tree/main/web`);
   await open("Inspect", "Repo dependencies");
+  await site.locator("devkit-repo-deps").waitFor();
+  check("repo deps: descriptions enabled by default", await panel.getByLabel(/Send package names/).isChecked());
   await panel
     .locator(".rd-row")
     .first()
@@ -1891,18 +1893,7 @@ try {
   );
   await shot("inspect-repo-deps");
 
-  // The in-page box: turned on from the panel (registers the content script), run on the fake page.
-  await panel.getByRole("button", { name: "Turn on" }).click();
-  await panel.waitForTimeout(500);
-  const registeredBox = await sw.evaluate(async () =>
-    (await chrome.scripting.getRegisteredContentScripts({ ids: ["devkit-repo-deps"] })).map((s) => s.matches),
-  );
-  check(
-    "repo deps box: turning it on registers the content script for github.com and gitlab.com only",
-    JSON.stringify(registeredBox) === JSON.stringify([["https://github.com/*", "https://gitlab.com/*"]]),
-    JSON.stringify(registeredBox),
-  );
-  await sw.evaluate((id) => chrome.scripting.executeScript({ target: { tabId: id }, files: ["content-scripts/repo-deps.js"] }), tabId);
+  // Static detection also recognizes this self-hosted fixture.
   await site
     .waitForFunction(() => document.querySelector("devkit-repo-deps")?.shadowRoot?.textContent?.includes("react"), null, { timeout: 8000 })
     .catch(() => undefined);
@@ -1947,18 +1938,114 @@ try {
     "repo deps box: follows in-app navigation to the repository root",
     rootBox.includes("express") && !rootBox.includes("vitest") && rootBox.includes("Workspaces"),
   );
-  await panel.getByRole("button", { name: "Turn off" }).click();
-  await panel.waitForTimeout(400);
-  check(
-    "repo deps box: turning it off unregisters the content script",
-    (await sw.evaluate(async () => (await chrome.scripting.getRegisteredContentScripts({ ids: ["devkit-repo-deps"] })).length)) === 0,
-  );
-
+  await panel.getByLabel("Show packages below the README").uncheck();
+  await panel.waitForTimeout(500);
+  check("repo deps box: turning it off removes the box", (await site.locator("devkit-repo-deps").count()) === 0);
+  await panel.getByLabel("Show packages below the README").check();
+  await panel.getByLabel(/Send package names/).uncheck();
+  await site.locator("devkit-repo-deps .desc").first().waitFor({ state: "attached" });
+  await panel.waitForTimeout(500);
+  check("repo deps: descriptions can be disabled independently", !(await site.locator("devkit-repo-deps .desc").first().textContent()));
   await site.goto(`${base}/`);
   await panel.waitForTimeout(800);
   t = await text();
-  check("repo deps: explains itself off repository pages", t.includes("Open a repository or folder page on GitHub or GitLab"));
+  check("repo deps: explains itself off repository pages", t.includes("Open a repository or folder page on GitHub, GitLab"));
 
+  // Self-hosted GitLab: the listing arrives after the first paint, without a README.
+  const mixed = base + "/group/subgroup/mixed";
+  await site.route(mixed, (route) =>
+    route.fulfill({
+      contentType: "text/html",
+      body: '<body data-project-full-path="group/subgroup/mixed"><main><div id="tree-holder"><table></table></div></main></body>',
+    }),
+  );
+  const packages = {
+    "pubspec.yaml": "dependencies:\n  http: ^1.0.0",
+    "Cargo.toml": '[dependencies]\nserde = "1"',
+    "App.csproj": '<Project><PackageReference Include="Example" Version="2.0" /></Project>',
+  };
+  await site.route(mixed + "/-/raw/**", (route) => {
+    const text = packages[new URL(route.request().url()).pathname.split("/").at(-1)];
+    return route.fulfill({ contentType: "text/plain", status: text ? 200 : 404, body: text ?? "" });
+  });
+  await site.goto(mixed);
+  await site.waitForTimeout(380);
+  await site.evaluate((names) => {
+    const table = document.querySelector("#tree-holder table");
+    for (const name of names) {
+      const a = document.createElement("a");
+      a.href = location.pathname + "/-/blob/main/" + name;
+      a.textContent = name;
+      table.insertRow().insertCell().append(a);
+    }
+    const picker = document.createElement("div");
+    picker.id = "js-ambiguous-ref-modal";
+    picker.dataset.ref = "main";
+    document.body.append(picker);
+  }, Object.keys(packages));
+  await site.locator('devkit-repo-deps a[href="https://www.nuget.org/packages/Example"]').waitFor();
+  const mixedLinks = await site.locator("devkit-repo-deps a.name").evaluateAll((nodes) => nodes.map((a) => a.href));
+  check(
+    "repo deps: late listing on self-hosted GitLab links Rust, Dart and .NET packages",
+    mixedLinks.includes("https://pub.dev/packages/http") &&
+      mixedLinks.includes("https://crates.io/crates/serde") &&
+      mixedLinks.length === 3,
+  );
+  await site.getByPlaceholder("Filter packages").fill("serde");
+  check("repo deps: inline search keeps one package", (await site.locator("devkit-repo-deps li:visible").count()) === 1);
+
+  // Review uses only the rendered changes, on custom hosts too. The model endpoint is the local fixture above.
+  const review = site.locator("devkit-review");
+  const diffUrl = base + "/acme/shop/pull/42/files";
+  await site.route(diffUrl, (route) => {
+    const file = (path, code, extra = "") =>
+      `<div class="js-file" data-path="${path}"><table><tr><td data-line-number="8"></td><td class="blob-code blob-code-addition">${code}</td></tr></table>${extra}</div>`;
+    return route.fulfill({
+      contentType: "text/html",
+      body: `<meta property="og:site_name" content="GitHub"><main>${file("src/cart.ts", 'export const password = "redact-this-value"')}${file("tests/cart.test.ts", "assert(cart)")}${file("tests/retry.test.ts", "assert(retry)", '<div class="review-thread">Unresolved</div>')}</main>`,
+    });
+  });
+  await site.goto(diffUrl);
+  await review.getByRole("button", { name: "Focus mode" }).click();
+  await site.locator('[data-path="tests/cart.test.ts"]').waitFor({ state: "hidden" });
+  check("review: focus keeps a discussion visible", await site.locator('[data-path="tests/retry.test.ts"]').isVisible());
+  await review.getByRole("button", { name: "Guided review", exact: true }).click();
+  await review.getByLabel("Reviewed src/cart.ts").check();
+  await site.reload();
+  await review.getByText("1 / 3 reviewed").waitFor();
+  check("review: progress and focus survive reload", await site.locator('[data-path="tests/cart.test.ts"]').isHidden());
+  await review.getByRole("button", { name: "AI review", exact: true }).click();
+  await panel.getByLabel("Review mode").waitFor();
+  check("review: in-page AI button opens the review panel", await panel.getByLabel("Review mode").isVisible());
+  await panel.getByText(/Preview · 2 files/).click();
+  t = await text();
+  check(
+    "review: preview masks secrets and excludes filtered files",
+    t.includes("src/cart.ts") && !t.includes("redact-this-value") && !t.includes("tests/cart.test.ts"),
+  );
+  await panel.getByRole("button", { name: "Send for analysis" }).click();
+  await panel.getByText("Review fixture").waitFor();
+  check("review: validates model locations", (await text()).includes("Discarded 1 invalid references"));
+  await panel.getByRole("button", { name: "src/cart.ts · R8" }).click();
+  await review.getByRole("button", { name: "Show all" }).click();
+  check("review: restores the native file", await site.locator('[data-path="tests/cart.test.ts"]').isVisible());
+  for (const forge of ["GitLab", "Forgejo", "Gitea", "Codeberg"]) {
+    const lab = forge === "GitLab";
+    const url =
+      forge === "Codeberg"
+        ? "https://codeberg.org/demo/repo/pulls/42/files"
+        : base + "/" + forge + (lab ? "/group/shop/-/merge_requests/42/diffs" : "/shop/pulls/42/files");
+    await site.route(url, (route) =>
+      route.fulfill({
+        contentType: "text/html",
+        body: `<meta name="generator" content="${forge}"><meta property="og:site_name" content="${forge}"><div ${lab ? 'class="diff-file" data-path' : 'class="diff-file-box" data-new-filename'}="lib.go"><table><tr data-line-type="add"><td data-line-num="1"></td><td class="${lab ? "line_content new" : "lines-code"}">package demo</td></tr></table></div>`,
+      }),
+    );
+    await site.goto(url);
+    await review.getByText(/1 visible/).waitFor();
+    check("review: " + forge + " diff", (await review.locator("section").innerText()).includes("+1 −0"));
+  }
+  await sw.evaluate(() => chrome.storage.local.remove("codeHosting"));
   // dataLayer: GA4 events, Consent Mode, PII, JSON-LD cross-check and snapshots on a shop page.
   await site.goto(`${base}/datalayer`);
   await panel.waitForTimeout(800);

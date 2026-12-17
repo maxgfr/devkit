@@ -1,15 +1,19 @@
-// Repository dependencies (Inspect › Repo dependencies, and the opt-in box on GitHub / GitLab pages): which
+// Repository dependencies (Inspect › Repo dependencies, and the box on repository pages): which
 // repository and folder a page shows, which manifest files to read there, one parser per manifest, and the links
 // and registry lookups for each package. Framework-free: the side panel, the background and the content script
 // all import it.
 
-export type RepoHost = "github" | "gitlab";
-export type Ecosystem = "npm" | "pypi" | "crates" | "go" | "packagist" | "rubygems";
+import { parseYaml } from "./formats/yaml";
+
+export type RepoHost = "github" | "gitlab" | "forgejo" | "gitea";
+export type Ecosystem = "npm" | "pypi" | "crates" | "go" | "packagist" | "rubygems" | "maven" | "nuget" | "pub" | "hex" | "swift" | "cran";
 export type DepKind = "runtime" | "dev" | "peer" | "optional" | "build" | "workspace";
 
 export interface RepoLocation {
   host: RepoHost;
   origin: string;
+  refKind?: "branch" | "tag" | "commit";
+  prefix?: string;
   /** GitHub owner, or the GitLab namespace path (group and subgroups). */
   owner: string;
   repo: string;
@@ -113,10 +117,20 @@ export function parseRepoUrl(url: string, hint: RepoPageHint = {}): RepoLocation
     return null;
   }
   if (u.protocol !== "https:" && u.protocol !== "http:") return null;
-  const host: RepoHost | undefined = u.hostname === "github.com" ? "github" : u.hostname === "gitlab.com" ? "gitlab" : hint.host;
+  const host: RepoHost | undefined =
+    u.hostname === "github.com" ? "github" : u.hostname === "gitlab.com" ? "gitlab" : u.hostname === "codeberg.org" ? "forgejo" : hint.host;
   if (!host) return null;
   const segs = u.pathname.split("/").filter(Boolean).map(decode);
 
+  if (host === "forgejo" || host === "gitea") {
+    const [owner, repo, view, kind, ...rest] = segs;
+    if (!owner || !repo || ["user", "org", "admin", "explore", "api"].includes(owner)) return null;
+    const base = { host, origin: u.origin, owner, repo };
+    if (!view) return { ...base, ref: hint.ref ?? null, dir: "" };
+    if (view !== "src" || !rest.length || (kind !== "branch" && kind !== "tag" && kind !== "commit")) return null;
+    const { ref, path } = splitRef(rest, hint.ref);
+    return { ...base, ref, refKind: kind, dir: path.join("/") };
+  }
   if (host === "github") {
     if (segs.length < 2 || GITHUB_RESERVED.has(segs[0]!.toLowerCase())) return null;
     const owner = segs[0]!;
@@ -129,14 +143,25 @@ export function parseRepoUrl(url: string, hint: RepoPageHint = {}): RepoLocation
   if (hint.project === "") return null;
   const dash = segs.indexOf("-");
   let project = dash === -1 ? segs : segs.slice(0, dash);
+  let prefix = "";
   if (hint.project) {
+    if (project.length > hint.project.split("/").length && project.join("/").endsWith("/" + hint.project)) {
+      prefix = "/" + encodePath(project.slice(0, -hint.project.split("/").length).join("/"));
+      project = project.slice(-hint.project.split("/").length);
+    }
     const parts = hint.project.split("/");
     const starts = parts.length <= project.length && parts.every((p, i) => p.toLowerCase() === project[i]!.toLowerCase());
     if (!starts || (dash === -1 && project.length !== parts.length)) return null;
     project = project.slice(0, parts.length);
   }
   if (project.length < 2 || GITLAB_RESERVED.has(project[0]!.toLowerCase())) return null;
-  const base = { host, origin: u.origin, owner: project.slice(0, -1).join("/"), repo: project.at(-1)!.replace(/\.git$/, "") };
+  const base = {
+    host,
+    origin: u.origin,
+    ...(prefix ? { prefix } : {}),
+    owner: project.slice(0, -1).join("/"),
+    repo: project.at(-1)!.replace(/\.git$/, ""),
+  };
   if (dash === -1) return { ...base, ref: hint.ref ?? null, dir: "" };
   const at = locate(segs[dash + 1] ?? "", segs.slice(dash + 2), hint.ref);
   return at ? { ...base, ...at } : null;
@@ -149,8 +174,10 @@ export const joinPath = (dir: string, file: string) => (dir ? `${dir}/${file}` :
 /** URL of a file of the repository at the location's ref (HEAD, the default branch, when the URL names none). */
 export function repoFileUrl(loc: RepoLocation, path: string, view: "raw" | "blob" | "tree" = "blob"): string {
   const ref = encodePath(loc.ref ?? "HEAD");
+  if (loc.host === "forgejo" || loc.host === "gitea")
+    return `${loc.origin}/${encodePath(loc.owner)}/${encodeURIComponent(loc.repo)}/${view === "raw" ? "raw" : "src"}/${loc.refKind ?? "branch"}/${ref}/${encodePath(path)}`;
   const sep = loc.host === "gitlab" ? "/-" : "";
-  return `${loc.origin}/${encodePath(loc.owner)}/${encodeURIComponent(loc.repo)}${sep}/${view}/${ref}/${encodePath(path)}`;
+  return `${loc.origin}${loc.prefix ?? ""}/${encodePath(loc.owner)}/${encodeURIComponent(loc.repo)}${sep}/${view}/${ref}/${encodePath(path)}`;
 }
 
 export const repoLabel = (loc: RepoLocation) => `${loc.owner}/${loc.repo}${loc.dir ? `/${loc.dir}` : ""}`;
@@ -168,6 +195,14 @@ export const MANIFESTS: { file: string; ecosystem: Ecosystem }[] = [
   { file: "Cargo.toml", ecosystem: "crates" },
   { file: "go.mod", ecosystem: "go" },
   { file: "composer.json", ecosystem: "packagist" },
+  { file: "pom.xml", ecosystem: "maven" },
+  { file: "build.gradle", ecosystem: "maven" },
+  { file: "build.gradle.kts", ecosystem: "maven" },
+  { file: "Directory.Packages.props", ecosystem: "nuget" },
+  { file: "pubspec.yaml", ecosystem: "pub" },
+  { file: "mix.exs", ecosystem: "hex" },
+  { file: "Package.swift", ecosystem: "swift" },
+  { file: "DESCRIPTION", ecosystem: "cran" },
   { file: "Gemfile", ecosystem: "rubygems" },
 ];
 
@@ -178,8 +213,17 @@ const DEV_REQUIREMENTS = /(?:^|[-_.])(?:dev|develop|test|tests|lint|docs?|ci)(?:
 
 export function manifestEcosystem(path: string): Ecosystem | null {
   const file = path.split("/").at(-1) ?? "";
+  if (/\.(cs|fs|vb)proj$/i.test(file)) return "nuget";
   if (REQUIREMENTS_FILE.test(file)) return "pypi";
   return MANIFESTS.find((m) => m.file === file)?.ecosystem ?? null;
+}
+
+/** An opened manifest shows just its own dependencies, even in a mixed-language directory. */
+export function manifestAtUrl(url: string, host: RepoHost) {
+  const path = new URL(url).pathname;
+  const view = host === "forgejo" || host === "gitea" ? /\/src\/(?:branch|tag|commit)\// : /\/blob\//;
+  const name = decode(path.split("/").at(-1) ?? "");
+  return view.test(path) && manifestEcosystem(name) ? name : null;
 }
 
 /** Folders on GitHub and GitLab list at most this many entries before "show more": past it, probe every manifest. */
@@ -193,7 +237,7 @@ export function manifestCandidates(listing: string[] | null): string[] {
   if (!listing) return MANIFESTS.map((m) => m.file);
   const names = new Set(listing);
   const out = MANIFESTS.map((m) => m.file).filter((f) => names.has(f) || listing.length >= LISTING_PAGE);
-  for (const f of listing) if (REQUIREMENTS_FILE.test(f) && !out.includes(f)) out.push(f);
+  for (const f of listing) if (manifestEcosystem(f) && !out.includes(f)) out.push(f);
   return out;
 }
 
@@ -211,8 +255,10 @@ export function listedFiles(loc: RepoLocation, hrefs: string[]): string[] | null
       continue;
     }
     const segs = u.pathname.split("/").filter(Boolean).map(decode);
-    const at = segs.indexOf("blob");
-    if (at < 0) continue;
+    if (u.origin !== loc.origin) continue;
+    const tea = loc.host === "forgejo" || loc.host === "gitea";
+    const at = tea ? segs.indexOf("src", 2) + 1 : segs.indexOf("blob", 2);
+    if (at < 1) continue;
     const rest = segs.slice(at + 1);
     const { path } = splitRef(rest, loc.ref ?? undefined);
     if (!path.length) continue;
@@ -274,7 +320,9 @@ export async function loadRepoDeps(
 ): Promise<RepoDeps | null> {
   const loc = parseRepoUrl(url, { host: facts.site ?? undefined, project: facts.project ?? undefined, ref: facts.ref ?? undefined });
   if (!loc) return null;
-  const listing = listedFiles(loc, facts.links);
+  const single = manifestAtUrl(url, loc.host);
+  if (single && (loc.host === "forgejo" || loc.host === "gitea")) loc.dir = loc.dir.split("/").slice(0, -1).join("/");
+  const listing = single ? [single] : listedFiles(loc, facts.links);
   const requests = manifestCandidates(listing).map((file) => {
     const path = joinPath(loc.dir, file);
     return { path, raw: repoFileUrl(loc, path, "raw"), blob: loc.host === "github" ? repoFileUrl(loc, path, "blob") : undefined };
@@ -283,7 +331,9 @@ export async function loadRepoDeps(
   return {
     loc,
     manifests: files.filter((f) => f.text !== undefined).map((f) => parseManifest(f.path, f.text!)),
-    failed: files.filter((f) => f.text === undefined && f.status !== 404).map((f) => ({ path: f.path, reason: failure(f) })),
+    failed: files
+      .filter((f) => f.text === undefined && (f.status !== 404 || listing?.includes(f.path.split("/").at(-1)!)))
+      .map((f) => ({ path: f.path, reason: failure(f) })),
     probed: requests.length,
   };
 }
@@ -294,22 +344,7 @@ export function parseManifest(path: string, text: string): ParsedManifest {
   const file = path.split("/").at(-1) ?? path;
   const empty: ParsedManifest = { path, ecosystem, deps: [], workspaces: [] };
   try {
-    const parsed =
-      file === "package.json"
-        ? parsePackageJson(text)
-        : file === "pyproject.toml"
-          ? parsePyproject(text)
-          : REQUIREMENTS_FILE.test(file)
-            ? { deps: parseRequirements(text, DEV_REQUIREMENTS.test(file) ? "dev" : "runtime"), workspaces: [] }
-            : file === "Cargo.toml"
-              ? parseCargo(text)
-              : file === "go.mod"
-                ? parseGoMod(text)
-                : file === "composer.json"
-                  ? parseComposer(text)
-                  : file === "Gemfile"
-                    ? parseGemfile(text)
-                    : { deps: [], workspaces: [] };
+    const parsed = parseDeclarations(ecosystem, file, text);
     return { ...empty, ...parsed };
   } catch (e) {
     return { ...empty, error: e instanceof Error ? e.message : String(e) };
@@ -321,6 +356,131 @@ type Parsed = { name?: string; deps: Dependency[]; workspaces: string[] };
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
 const joinNotes = (...notes: (string | undefined | false)[]) => notes.filter(Boolean).join(" · ") || undefined;
+
+function parseDeclarations(ecosystem: Ecosystem, file: string, text: string): Parsed {
+  switch (ecosystem) {
+    case "npm":
+      return file === "package.json" ? parsePackageJson(text) : { deps: [], workspaces: [] };
+    case "pypi":
+      return file === "pyproject.toml"
+        ? parsePyproject(text)
+        : { deps: parseRequirements(text, DEV_REQUIREMENTS.test(file) ? "dev" : "runtime"), workspaces: [] };
+    case "crates":
+      return parseCargo(text);
+    case "go":
+      return parseGoMod(text);
+    case "packagist":
+      return parseComposer(text);
+    case "rubygems":
+      return parseGemfile(text);
+    case "maven":
+    case "nuget":
+      return parseStaticPackages(text, file, ecosystem);
+    case "pub":
+      return parsePubspec(text);
+    case "hex":
+      return parseMix(text);
+    case "swift":
+      return parseSwift(text);
+    case "cran":
+      return parseDescription(text);
+  }
+}
+
+function parsePubspec(text: string): Parsed {
+  const yaml = parseYaml(text);
+  if (!yaml.ok || !isObject(yaml.value)) throw Error(yaml.error ?? "Invalid pubspec");
+  const deps: Dependency[] = [];
+  for (const field of ["dependencies", "dev_dependencies", "dependency_overrides"]) {
+    const block = yaml.value[field];
+    if (!isObject(block)) continue;
+    for (const [name, value] of Object.entries(block)) {
+      const spec = isObject(value) ? value : { version: value };
+      // SDK and local packages do not have a public pub.dev destination.
+      if (spec.sdk || spec.git || spec.path || spec.hosted) continue;
+      deps.push({
+        ecosystem: "pub",
+        name,
+        version: spec.version == null ? undefined : String(spec.version),
+        kind: field === "dev_dependencies" ? "dev" : "runtime",
+        group: field === "dependency_overrides" ? "override" : undefined,
+      });
+    }
+  }
+  return { name: str(yaml.value.name), deps, workspaces: strings(yaml.value.workspace) };
+}
+
+function parseMix(text: string): Parsed {
+  const deps: Dependency[] = [];
+  for (const match of text.replace(/^\s*#.*$/gm, "").matchAll(/\{\s*:([a-z][\w]*)\s*,\s*"([^"]+)"([^{}]*)\}/g)) {
+    const [, name, version, options] = match;
+    if (/\b(git|github|path|in_umbrella):/.test(options!)) continue;
+    const alias = /\bhex:\s*:(\w+)/.exec(options!)?.[1];
+    deps.push({
+      ecosystem: "hex",
+      name: alias ?? name!,
+      alias: alias ? name : undefined,
+      version,
+      kind: /only:\s*\[?\s*:(test|dev)/.test(options!) ? "dev" : "runtime",
+    });
+  }
+  return { deps, workspaces: [] };
+}
+
+function parseSwift(text: string): Parsed {
+  const deps: Dependency[] = [];
+  const source = text.replace(/^\s*\/\/.*$/gm, "").replace(/\/\*[\s\S]*?\*\//g, "");
+  for (const m of source.matchAll(
+    /\.package\s*\(\s*(?:name:\s*"[^"]+"\s*,\s*)?url:\s*"https:\/\/github\.com\/([\w.-]+\/[\w.-]+)"\s*,\s*(?:(from|exact|branch|revision):\s*)?"([^"]+)"/g,
+  )) {
+    deps.push({ ecosystem: "swift", name: m[1]!.replace(/\.git$/, ""), group: m[2], version: m[3], kind: "runtime" });
+  }
+  return { deps, workspaces: [] };
+}
+
+function parseDescription(text: string): Parsed {
+  const deps: Dependency[] = [];
+  for (const line of text.replace(/\r?\n[ \t]+/g, " ").split(/\r?\n/)) {
+    const group = /^(Depends|Imports|Suggests|LinkingTo|Enhances):\s*(.+)$/.exec(line);
+    if (!group) continue;
+    for (const dep of group[2]!.split(",")) {
+      const m = /^\s*([\w.]+)(?:\s*\(([^)]+)\))?/.exec(dep);
+      if (m && m[1] !== "R")
+        deps.push({ ecosystem: "cran", name: m[1]!, version: m[2], group: group[1], kind: group[1] === "Suggests" ? "dev" : "runtime" });
+    }
+  }
+  return { deps, workspaces: [] };
+}
+
+// Only literal declarations. Never evaluate build scripts, properties or plugins.
+function parseStaticPackages(text: string, file: string, ecosystem: "maven" | "nuget"): Parsed {
+  const deps: Dependency[] = [];
+  if (file.startsWith("build.gradle")) {
+    for (const match of text
+      .replace(/\/\*[\s\S]*?\*\//g, "")
+      .matchAll(
+        /^\s*(\w*(?:implementation|api|compileOnly|runtimeOnly|annotationProcessor|classpath))\s*\(?\s*["']([\w.-]+:[\w.-]+)(?::([\w.+-]+))?["']/gim,
+      )) {
+      const [, group, name, version] = match;
+      deps.push({ ecosystem, name: name!, version, group, kind: /test/i.test(group!) ? "dev" : "runtime" });
+    }
+  } else {
+    if (/<!DOCTYPE/i.test(text)) throw Error("Unsupported XML declaration");
+    const xml = new DOMParser().parseFromString(text, "application/xml");
+    if (xml.querySelector("parsererror")) throw Error("Invalid XML");
+    for (const node of xml.querySelectorAll("PackageReference,PackageVersion,dependency")) {
+      const field = (tag: string) => node.querySelector(tag)?.textContent?.trim();
+      const name =
+        ecosystem === "maven"
+          ? [field("groupId"), field("artifactId")].filter(Boolean).join(":")
+          : (node.getAttribute("Include") ?? node.getAttribute("Update"));
+      const version = node.getAttribute("Version") ?? field("Version") ?? field("version");
+      const group = field("scope");
+      if (name) deps.push({ name, ecosystem, group, version, kind: group === "test" ? "dev" : "runtime" });
+    }
+  }
+  return { deps, workspaces: [] };
+}
 
 /* npm */
 
@@ -944,6 +1104,12 @@ export const REGISTRY_NAMES: Record<Ecosystem, string> = {
   go: "pkg.go.dev",
   packagist: "Packagist",
   rubygems: "RubyGems",
+  maven: "Maven Central",
+  nuget: "NuGet",
+  pub: "pub.dev",
+  hex: "Hex",
+  swift: "Swift Package Index",
+  cran: "CRAN",
 };
 
 /** Links for a package: its registry page first, then the ecosystem's other tools. */
@@ -951,6 +1117,27 @@ export function packageLinks(dep: Pick<Dependency, "name" | "ecosystem">): Packa
   const { name } = dep;
   const q = encodeURIComponent(name);
   switch (dep.ecosystem) {
+    case "pub":
+      return [{ label: "pub", title: "pub.dev", url: `https://pub.dev/packages/${q}` }];
+    case "swift":
+      return [{ label: "Swift", title: "Swift Package Index", url: `https://swiftpackageindex.com/${npmPath(name)}` }];
+    case "hex":
+      return [
+        { label: "Hex", title: "Hex", url: `https://hex.pm/packages/${q}` },
+        { label: "docs", title: "HexDocs", url: `https://hexdocs.pm/${q}/` },
+      ];
+    case "cran":
+      return [{ label: "CRAN", title: "CRAN", url: `https://cran.r-project.org/package=${q}` }];
+    case "nuget":
+      return [{ label: "NuGet", title: "NuGet", url: `https://www.nuget.org/packages/${q}` }];
+    case "maven":
+      return [
+        {
+          label: "Maven",
+          title: "Maven Central",
+          url: `https://central.sonatype.com/artifact/${name.split(":").map(encodeURIComponent).join("/")}`,
+        },
+      ];
     case "npm":
       return [
         { label: "npm", title: "npmjs.com", url: `https://www.npmjs.com/package/${npmPath(name)}` },
@@ -1001,6 +1188,12 @@ export function registryUrl(dep: Pick<Dependency, "name" | "ecosystem" | "source
       return /^[\w.-]+\/[\w.-]+$/.test(dep.name) ? `https://packagist.org/packages/${npmPath(dep.name)}.json` : null;
     case "rubygems":
       return `https://rubygems.org/api/v1/gems/${q}.json`;
+    case "pub":
+    case "swift":
+    case "hex":
+    case "cran":
+    case "nuget":
+    case "maven":
     case "go":
       return null;
   }
@@ -1029,6 +1222,12 @@ export function parseRegistry(ecosystem: Ecosystem, json: unknown): PackageInfo 
     }
     case "rubygems":
       return { description: str(j.info), latest: str(j.version) };
+    case "pub":
+    case "swift":
+    case "hex":
+    case "cran":
+    case "nuget":
+    case "maven":
     case "go":
       return {};
   }

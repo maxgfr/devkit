@@ -151,7 +151,7 @@ describe("listing and candidates", () => {
     expect(manifestCandidates(Array.from({ length: 100 }, (_, i) => `f${i}.txt`))).toContain("package.json");
     expect(manifestEcosystem("a/b/requirements-docs.txt")).toBe("pypi");
     expect(manifestEcosystem("go.mod")).toBe("go");
-    expect(manifestEcosystem("pom.xml")).toBeNull();
+    expect(manifestEcosystem("pom.xml")).toBe("maven");
   });
 });
 
@@ -644,7 +644,7 @@ describe("page functions", () => {
   it("reads a GitLab page: project path from the body, ref, listing", () => {
     document.head.innerHTML = '<meta content="GitLab" property="og:site_name">';
     document.body.innerHTML = `<div id="js-ambiguous-ref-modal" data-ref="main"></div>
-      <div id="tree-holder"><table><tr><td><a class="tree-item-link" href="/acme/tools/cli/-/blob/main/go.mod?ref_type=heads">go.mod</a></td></tr></table></div>`;
+      <div id="tree-holder"><table><tr><td><a class="tree-item-link" href="https://gitlab.com/acme/tools/cli/-/blob/main/go.mod?ref_type=heads">go.mod</a></td></tr></table></div>`;
     document.body.dataset.projectFullPath = "acme/tools/cli";
     const facts = readRepoPage();
     expect(facts).toMatchObject({ site: "gitlab", project: "acme/tools/cli", ref: "main" });
