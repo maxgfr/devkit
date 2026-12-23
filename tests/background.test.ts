@@ -1,4 +1,5 @@
-import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { REDIRECT_TRACE } from "../src/lib/redirects";
 
 // The service worker's listeners run against a stand-in for the whole extension API: every call resolves to
 // undefined and is written down, every event keeps its listeners, and storage is a map.
@@ -56,6 +57,9 @@ beforeAll(async () => {
 beforeEach(() => {
   fake.calls.length = 0;
 });
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 const PANEL = { id: "devkit", url: "chrome-extension://devkit/sidepanel.html" };
 
@@ -99,5 +103,17 @@ describe("toolbar badge", () => {
     await settle();
     expect(texts(41)).toEqual([]);
     expect(texts(42)).toEqual(["3"]);
+  });
+});
+
+describe("tracing a URL", () => {
+  const page = (url: string) => new Response(`<title>${url}</title>`, { headers: { "content-type": "text/html" } });
+
+  it("answers devkit's own pages only: a trace sends the user's cookies", async () => {
+    const fetched = vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => page(String(url)));
+    const content = { id: "devkit", tab: { id: 7 }, frameId: 0, url: "https://evil.example/" };
+    expect(await send({ type: REDIRECT_TRACE, url: "https://bank.example/" }, content)).toBeUndefined();
+    expect(fetched).not.toHaveBeenCalled();
+    expect(await send({ type: REDIRECT_TRACE, url: "https://bank.example/" }, PANEL)).toMatchObject({ chain: { source: "trace" } });
   });
 });

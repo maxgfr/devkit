@@ -363,8 +363,10 @@ export function registerRedirects() {
     if (message?.type !== META_REFRESH_SEEN || sender.tab?.id === undefined || sender.frameId !== 0 || !sender.url) return;
     noteMeta(sender.tab.id, sender.url, typeof message.content === "string" ? message.content : null);
   });
-  browser.runtime.onMessage.addListener((message: TraceMessage, _sender, sendResponse) => {
+  browser.runtime.onMessage.addListener((message: TraceMessage, sender, sendResponse) => {
     if (message?.type !== REDIRECT_TRACE || typeof message.url !== "string") return;
+    // A trace is a request with the user's cookies: only devkit's own pages ask for one, never a content script.
+    if (!sender.url?.startsWith(browser.runtime.getURL("/"))) return;
     attach();
     if (!attached) {
       sendResponse({ error: "devkit needs the webRequest permission to trace redirects." } satisfies TraceAnswer);
