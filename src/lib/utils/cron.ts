@@ -32,22 +32,27 @@ export function expandField(expr: string, field: Field): number[] {
   const num = (s: string) => {
     const lower = s.toLowerCase();
     const idx = field.names?.indexOf(lower) ?? -1;
-    const n = idx >= 0 ? idx + (field.name === "month" ? 1 : 0) : Number(s);
+    // Digits only: Number() also reads "", "0x10" and "1e1".
+    const n = idx >= 0 ? idx + (field.name === "month" ? 1 : 0) : /^\d+$/.test(s) ? Number(s) : Number.NaN;
     if (!Number.isInteger(n) || n < field.min || n > field.max)
       throw new Error(`"${s}" is out of range for ${field.name} (${field.min}–${field.max})`);
     return n;
   };
   for (const part of expr.split(",")) {
-    const [range, stepStr] = part.split("/");
-    const step = stepStr === undefined ? 1 : Number(stepStr);
-    if (!Number.isInteger(step) || step < 1) throw new Error(`Bad step "${stepStr}" in ${field.name}`);
+    const [range, stepStr, ...rest] = part.split("/");
+    if (rest.length) throw new Error(`"${part}" has more than one step in ${field.name}`);
+    const step = stepStr === undefined ? 1 : /^\d+$/.test(stepStr) ? Number(stepStr) : 0;
+    if (step < 1) throw new Error(`Bad step "${stepStr}" in ${field.name}`);
     let lo: number;
     let hi: number;
     if (range === "*" || range === "?") [lo, hi] = [field.min, field.max];
     else if (range!.includes("-")) {
-      const [a, b] = range!.split("-");
+      const [a, b, ...more] = range!.split("-");
+      if (more.length) throw new Error(`"${range}" is not a range in ${field.name}`);
       lo = num(a!);
-      hi = num(b!);
+      // Sunday is 0 and 7: at the end of a range (MON-SUN) it is 7.
+      hi = b!.toLowerCase() === "sun" ? 7 : num(b!);
+      if (lo > hi) throw new Error(`"${range}" goes backwards in ${field.name}: write ${a}-${field.max},${field.min}-${b}`);
     } else {
       lo = num(range!);
       hi = stepStr === undefined ? lo : field.max;
@@ -77,39 +82,46 @@ export function explainCron(input: string, from = new Date(), count = 5): CronEx
     number[],
     number[],
   ];
-  const all = (p: string) => p === "*" || p === "?";
-  const [mP, hP, domP, monP, dowP] = parts as [string, string, string, string, string];
+  const [mP, , domP, , dowP] = parts as [string, string, string, string, string];
+  const allHours = hours.length === 24;
+  const allDoms = doms.length === 31;
+  const allDows = dows.length === 7;
+  // "*/45" runs at 0 and 45: every n minutes only when n divides the hour.
+  const every = Number(/^(?:\*|0|0-59)\/(\d+)$/.exec(mP)?.[1]);
 
   let time: string;
-  if (all(mP) && all(hP)) time = "every minute";
-  else if (mP.startsWith("*/") && all(hP)) time = `every ${mP.slice(2)} minutes`;
-  else if (all(hP)) time = `at minute ${list(mins.map(String))} of every hour`;
+  if (mins.length === 60 && allHours) time = "every minute";
+  else if (60 % every === 0 && mins.length > 1 && allHours) time = `every ${every} minutes`;
+  else if (mins.length === 60) time = `every minute past hour ${list(hours.map(String))}`;
+  else if (allHours) time = `at minute ${list(mins.map(String))} of every hour`;
   else if (mins.length === 1 && hours.length <= 6) time = `at ${list(hours.map((h) => `${pad(h)}:${pad(mins[0]!)}`))}`;
   else time = `at minute ${list(mins.map(String))} past hour ${list(hours.map(String))}`;
 
+  // Cron's rule: when both day fields are restricted, either one matching is enough. A field that starts with *
+  // counts as not restricted, "*/2" too: then both must match.
+  const star = (p: string) => p.startsWith("*") || p === "?";
+  const either = !star(domP) && !star(dowP);
+  const dayOk = (d: Date) => {
+    const dom = doms.includes(d.getDate());
+    const dow = dows.includes(d.getDay());
+    return either ? dom || dow : dom && dow;
+  };
+
   const when: string[] = [];
-  if (!all(domP)) when.push(`on day ${list(doms.map(String))} of the month`);
-  if (!all(dowP)) when.push(`on ${list(dows.map((d) => DAYS[d]!))}`);
-  if (!all(monP)) when.push(`in ${list(months.map((m) => MONTHS[m - 1]!))}`);
+  const domText = `on day ${list(doms.map(String))} of the month`;
+  const dowText = `on ${list(dows.map((d) => DAYS[d]!))}`;
+  if (!allDoms && !allDows) when.push(either ? `${domText} or ${dowText}` : `${dowText} when it falls ${domText}`);
+  else if (!either && !allDoms) when.push(domText);
+  else if (!either && !allDows) when.push(dowText);
+  if (months.length < 12) when.push(`in ${list(months.map((m) => MONTHS[m - 1]!))}`);
   const text = [time, ...when].join(", ").replace(/^./, (c) => c.toUpperCase());
 
-  // Cron's rule: when both day fields are restricted, either one matching is enough.
-  const domAll = all(domP);
-  const dowAll = all(dowP);
   const next: Date[] = [];
   const d = new Date(from.getTime());
   d.setSeconds(0, 0);
   d.setMinutes(d.getMinutes() + 1);
   for (let guard = 0; next.length < count && guard < 600_000; guard++) {
-    const dayOk =
-      domAll && dowAll
-        ? true
-        : domAll
-          ? dows.includes(d.getDay())
-          : dowAll
-            ? doms.includes(d.getDate())
-            : doms.includes(d.getDate()) || dows.includes(d.getDay());
-    if (!months.includes(d.getMonth() + 1) || !dayOk) {
+    if (!months.includes(d.getMonth() + 1) || !dayOk(d)) {
       d.setDate(d.getDate() + 1);
       d.setHours(0, 0, 0, 0);
       continue;

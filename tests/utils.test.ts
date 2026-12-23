@@ -99,6 +99,34 @@ describe("cron", () => {
     expect(explainCron("@hourly").text).toBe("At minute 0 of every hour");
     expect(() => explainCron("61 * * * *")).toThrow(/out of range/);
   });
+  it("says every n minutes only when the hour is a multiple of n", () => {
+    const text = (e: string) => explainCron(e).text;
+    expect(text("*/15 * * * *")).toBe("Every 15 minutes");
+    expect(text("*/1 * * * *")).toBe("Every minute");
+    expect(text("*/45 * * * *")).toBe("At minute 0 and 45 of every hour");
+    expect(text("*/30,5 * * * *")).toBe("At minute 0, 5 and 30 of every hour");
+  });
+  it("reads a week that ends on Sunday, and refuses what cron refuses", () => {
+    expect(explainCron("0 9 * * FRI-SUN").text).toBe("At 09:00, on Sunday, Friday and Saturday");
+    for (const [bad, message] of [
+      ["0 22-2 * * *", /backwards in hour/],
+      ["0 9 * * 5-1", /backwards in day of week/],
+      ["5, * * * *", /out of range/],
+      ["1/2/3 * * * *", /more than one step/],
+      ["0x10 * * * *", /out of range/],
+      ["1-2-3 * * * *", /not a range/],
+    ] as const)
+      expect(() => explainCron(bad), bad).toThrow(message);
+  });
+  it("combines the two day fields the way cron does", () => {
+    const from = new Date(2026, 0, 1, 0, 0);
+    const days = (e: string) => explainCron(e, from, 3).next.map((d) => d.getDate());
+    // Both restricted: either is enough. 2026-01-05 is a Monday.
+    expect(days("0 9 6 * 1")).toEqual([5, 6, 12]);
+    // A field that starts with * is not a restriction: both must match (Mondays on an odd day).
+    expect(days("0 9 */2 * 1")).toEqual([5, 19, 9]);
+    expect(explainCron("0 9 6 * 1").text).toBe("At 09:00, on day 6 of the month or on Monday");
+  });
 });
 
 describe("JSON tools", () => {
