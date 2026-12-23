@@ -26,6 +26,11 @@ export const isSensitiveKey = (key: string): boolean => {
   return SENSITIVE_SEGMENT.test(k) && !DESCRIPTOR_SUFFIX.test(k);
 };
 
+// `api_keys: ["…"]`, `passwords`: lists of credentials. Texts only: `max_tokens: 4096` and `tokens: 512` are counts.
+const SENSITIVE_PLURAL =
+  /(^|_)(passwords|passcodes|passphrases|secrets|tokens|apikeys|api_keys|access_keys|private_keys|secret_keys|cookies|jwts)$/;
+const isSensitiveList = (key: string): boolean => SENSITIVE_PLURAL.test(snake(key));
+
 // JWT-shaped strings and bearer tokens, masked even when the secret scanner cannot decode them.
 const JWT_LIKE = /(?<![\w-])eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}(?![\w-])/g;
 const BEARER = /\b(Bearer|Basic)\s+([A-Za-z0-9._~+/=-]{12,})/g;
@@ -45,6 +50,8 @@ export interface RedactOptions {
 }
 
 const MAX_DEPTH = 64;
+/** What is masked under a key: every value, the texts but not the numbers, or nothing by its name. */
+type Masked = "all" | "texts" | false;
 
 /**
  * A copy of a JSON value with: values under credential-named keys masked (strings and numbers, in
@@ -58,19 +65,19 @@ export function redactJson(value: unknown, opts: RedactOptions = {}): unknown {
     return opts.pii ? maskPii(r, key) : r;
   };
   // Keys repeat across the items of an array: each is masked once.
-  const keys = new Map<string, { name: string; sensitive: boolean }>();
+  const keys = new Map<string, { name: string; sensitive: Masked }>();
   const keyOf = (k: string) => {
     let known = keys.get(k);
     if (!known) {
-      known = { name: text(k, ""), sensitive: isSensitiveKey(k) };
+      known = { name: text(k, ""), sensitive: isSensitiveKey(k) ? "all" : isSensitiveList(k) ? "texts" : false };
       keys.set(k, known);
     }
     return known;
   };
-  const walk = (v: unknown, key: string, sensitive: boolean, depth: number): unknown => {
+  const walk = (v: unknown, key: string, sensitive: Masked, depth: number): unknown => {
     if (typeof v === "string") return sensitive && v ? mask(v) : text(v, key);
     if (typeof v === "number" || typeof v === "bigint") {
-      if (sensitive) return mask(String(v));
+      if (sensitive === "all") return mask(String(v));
       return opts.pii && typeof v === "number" ? maskPii(v, key) : v;
     }
     if (v === null || typeof v !== "object") return v;
@@ -83,7 +90,7 @@ export function redactJson(value: unknown, opts: RedactOptions = {}): unknown {
       // Two keys masked to the same text (two e-mail addresses): keep both.
       for (let n = 2; Object.hasOwn(out, name); n++) name = `${known.name} (${n})`;
       // Everything under a credential-named key is masked: `credentials: { value: "…" }`.
-      setOwn(out, name, walk(x, k, known.sensitive || sensitive, depth + 1));
+      setOwn(out, name, walk(x, k, known.sensitive === "all" ? "all" : sensitive || known.sensitive, depth + 1));
     }
     return out;
   };
@@ -123,7 +130,7 @@ export function redactKeyedText(text: string, opts: RedactOptions = {}): string 
   if (!text) return text;
   const keyed = text
     .replace(KEY_LITERAL, (all, q: string, name: string, sep: string, literal: string) =>
-      isSensitiveKey(name) ? `${q}${name}${q}${sep}${quoted(unquote(literal))}` : all,
+      isSensitiveKey(name) || (/^["']/.test(literal) && isSensitiveList(name)) ? `${q}${name}${q}${sep}${quoted(unquote(literal))}` : all,
     )
     .replace(KEY_BARE, (all, head: string, name: string, eq?: string, pair?: string, colon?: string, line?: string) => {
       const value = (pair ?? line ?? "").trimEnd();

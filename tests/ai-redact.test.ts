@@ -208,6 +208,16 @@ describe("redactJson: nesting and encoded strings", () => {
   });
 });
 
+describe("lists of credentials", () => {
+  it("masks the texts of keys such as api_keys and passwords, and keeps counts", () => {
+    const secret = "Zk3q9wXv8LmN2pQr7sTu";
+    const out = redactJson({ api_keys: [secret], user: { passwords: { old: secret } }, max_tokens: 4096, usage: { tokens: 512 } });
+    expect(JSON.stringify(out)).not.toContain(secret);
+    expect(out).toMatchObject({ max_tokens: 4096, usage: { tokens: 512 } });
+    expect(redactKeyedText(`{"refreshTokens": "${secret}", "tokens": 512`)).toMatch(/^{"refreshTokens": "Zk3q…7sTu", "tokens": 512$/);
+  });
+});
+
 describe("isSensitiveKey: descriptors of a credential", () => {
   it("does not mask counts, types, rates, timeouts and the like", () => {
     for (const k of [
