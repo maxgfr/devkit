@@ -84,7 +84,7 @@ export function patternKind(match: string): PatternKind {
   return /[*|]/.test(m) ? "wildcard" : "substring";
 }
 
-const escapeRegex = (s: string) => s.replace(/[.+?^${}()[\]\\]/g, "\\$&");
+const escapeRegex = (s: string) => s.replace(/[.+?^${}()[\]\\|]/g, "\\$&");
 
 /**
  * The pattern as a RegExp tested against the URL without its #fragment. `null` when it is empty

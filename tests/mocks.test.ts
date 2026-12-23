@@ -48,6 +48,9 @@ describe("mock URL patterns", () => {
     expect(re.test("http://x.com/api/v2/items?page=1")).toBe(true);
     expect(re.test("http://x.com/api/v2/itemsXpage=1")).toBe(false);
     expect(compilePattern("a.b")!.test("aXb")).toBe(false);
+    // In the middle a | is a character of the URL, not "one or the other".
+    expect(compilePattern("?ids=1|2")!.test("http://x.com/?ids=1|2")).toBe(true);
+    expect(compilePattern("?ids=1|2")!.test("http://x.com/v2/items")).toBe(false);
   });
 
   it("anchors with | and || like Request rules", () => {
