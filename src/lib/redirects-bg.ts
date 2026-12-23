@@ -259,6 +259,8 @@ async function unregisterProbe() {
 }
 
 /* Trace a URL: devkit requests it and watches its own request hop by hop. One trace at a time. */
+/** Under the 30 s after which Chrome stops a service worker that waits for a response. */
+const TRACE_TIMEOUT = 25_000;
 type ActiveTrace = { url: string; rec?: Recording; done: (c: Chain) => void };
 let active: ActiveTrace | null = null;
 let traceQueue: Promise<unknown> = Promise.resolve();
@@ -311,11 +313,14 @@ async function traceOnce(url: string): Promise<Chain> {
   let body: string | undefined;
   let failure: string | undefined;
   try {
-    res = await fetch(url, { credentials: "include", cache: "no-store", redirect: "follow" });
+    // Bounded, body included: traces run one at a time, and a response that never ends would block the next ones.
+    const signal = AbortSignal.timeout(TRACE_TIMEOUT);
+    res = await fetch(url, { credentials: "include", cache: "no-store", redirect: "follow", signal });
     if (/text\/html|xhtml/i.test(res.headers.get("content-type") ?? "")) body = (await res.text()).slice(0, 512 * 1024);
     else await res.body?.cancel().catch(() => undefined);
   } catch (e) {
-    failure = e instanceof Error ? e.message : String(e);
+    if (e instanceof Error && e.name === "TimeoutError") failure = `No complete answer after ${TRACE_TIMEOUT / 1000} s`;
+    else failure = e instanceof Error ? e.message : String(e);
   }
   // onCompleted can come a moment after fetch() settles.
   const timeout = new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), 3000));

@@ -116,4 +116,21 @@ describe("tracing a URL", () => {
     expect(fetched).not.toHaveBeenCalled();
     expect(await send({ type: REDIRECT_TRACE, url: "https://bank.example/" }, PANEL)).toMatchObject({ chain: { source: "trace" } });
   });
+
+  it("gives up on a response that never ends, and runs the next trace", async () => {
+    vi.spyOn(AbortSignal, "timeout").mockImplementation(() => {
+      const c = new AbortController();
+      setTimeout(() => c.abort(new DOMException("timed out", "TimeoutError")), 10);
+      return c.signal;
+    });
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+      const res = page(String(url));
+      if (String(url).includes("endless"))
+        res.text = () => new Promise((_ok, fail) => init?.signal?.addEventListener("abort", () => fail(init.signal!.reason)));
+      return res;
+    });
+    const answers = Promise.all(["https://a.example/endless", "https://a.example/next"].map((url) => send({ type: REDIRECT_TRACE, url }, PANEL)));
+    const got = await Promise.race([answers, new Promise((r) => setTimeout(() => r("blocked"), 1000))]);
+    expect(got).toMatchObject([{ chain: { hops: [{ error: "No complete answer after 25 s" }] } }, { chain: { hops: [{ status: 200 }] } }]);
+  });
 });
