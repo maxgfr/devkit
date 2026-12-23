@@ -22,11 +22,20 @@ export function toggleOutline(): string {
 export function toggleCss(): string {
   const root = document.documentElement;
   const off = root.dataset.devkitCssOff !== "1";
-  for (const sheet of Array.from(document.styleSheets)) {
+  // The sheets turned off here, so that restoring leaves alone the ones the page had turned off (another theme).
+  const w = window as unknown as { __devkitCssOff?: Set<CSSStyleSheet> };
+  const mine = w.__devkitCssOff;
+  const turned = new Set<CSSStyleSheet>();
+  for (const sheet of [...Array.from(document.styleSheets), ...Array.from(document.adoptedStyleSheets ?? [])]) {
     const owner = sheet.ownerNode as HTMLElement | null;
     if (owner?.id === "devkit-outline") continue;
-    sheet.disabled = off;
+    if (off && !sheet.disabled) {
+      turned.add(sheet);
+      sheet.disabled = true;
+    } else if (!off && (!mine || mine.has(sheet))) sheet.disabled = false;
   }
+  if (off) w.__devkitCssOff = turned;
+  else delete w.__devkitCssOff;
   for (const el of Array.from(document.querySelectorAll<HTMLElement>("[style]"))) {
     if (off) {
       el.dataset.devkitStyle = el.getAttribute("style") ?? "";

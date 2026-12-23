@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { fillForms } from "../src/lib/page/forms";
+import { toggleCss } from "../src/lib/page/toggles";
 
 afterEach(() => {
   document.head.innerHTML = "";
@@ -32,5 +33,21 @@ describe("fill forms", () => {
     fill('<input type="checkbox" name="terms">');
     expect($("terms").checked).toBe(true);
     expect(clicked).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("toggle CSS", () => {
+  it("restores the sheets it turned off and no other", () => {
+    document.head.innerHTML = "<style>a{color:red}</style><style>a{color:blue}</style>";
+    const [light, dark] = Array.from(document.styleSheets) as [CSSStyleSheet, CSSStyleSheet];
+    const adopted = new CSSStyleSheet();
+    document.adoptedStyleSheets = [adopted];
+    dark.disabled = true;
+    const states = () => [light, dark, adopted].map((s) => Boolean(s.disabled));
+    toggleCss();
+    expect(states()).toEqual([true, true, true]);
+    toggleCss();
+    expect(states()).toEqual([false, true, false]);
+    document.adoptedStyleSheets = [];
   });
 });
