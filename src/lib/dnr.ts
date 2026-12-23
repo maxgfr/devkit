@@ -53,6 +53,13 @@ export const ALL_TYPES = [
   "webbundle",
   "other",
 ] as const;
+/**
+ * For the CORS rule. `*` never covers Authorization, and stands for nothing at all in a request with credentials:
+ * the usual headers are named next to it.
+ */
+const CORS_REQUEST_HEADERS =
+  "*, Authorization, Accept, Cache-Control, Content-Type, If-Match, If-None-Match, Range, X-API-Key, X-CSRF-Token, X-Requested-With, X-XSRF-Token";
+const CORS_RESPONSE_HEADERS = "*, Content-Disposition, Content-Range, ETag, Link, Location, Retry-After, X-Request-Id, X-Total-Count";
 const SUB_TYPES = ALL_TYPES.filter((t) => t !== "main_frame");
 
 /** Turns devkit's rules into DNR dynamic rules, numbered from 1 in list order. */
@@ -99,8 +106,8 @@ export function toDnrRules(rules: NetRule[]): DnrRule[] {
             responseHeaders: [
               { header: "access-control-allow-origin", operation: "set", value: rule.origin || "*" },
               { header: "access-control-allow-methods", operation: "set", value: "GET, POST, PUT, PATCH, DELETE, OPTIONS" },
-              { header: "access-control-allow-headers", operation: "set", value: "*" },
-              { header: "access-control-expose-headers", operation: "set", value: "*" },
+              { header: "access-control-allow-headers", operation: "set", value: CORS_REQUEST_HEADERS },
+              { header: "access-control-expose-headers", operation: "set", value: CORS_RESPONSE_HEADERS },
               ...(rule.origin && rule.origin !== "*"
                 ? [{ header: "access-control-allow-credentials", operation: "set", value: "true" }]
                 : []),

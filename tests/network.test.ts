@@ -18,6 +18,13 @@ describe("DNR rules", () => {
     expect(out[1]!.action).toMatchObject({ redirect: { regexSubstitution: "http://localhost:3000/\\1" } });
     expect(JSON.stringify(out[2]!.action)).toContain("access-control-allow-origin");
   });
+  it("lets requests with a token or credentials through the CORS rule", () => {
+    const [rule] = toDnrRules([{ ...newRule("cors"), match: "||localhost:8080", origin: "http://localhost:3000" } as NetRule]);
+    const headers = (rule!.action as { responseHeaders: { header: string; value: string }[] }).responseHeaders;
+    const allowed = headers.find((h) => h.header === "access-control-allow-headers")!.value.toLowerCase().split(", ");
+    // "*" does not cover Authorization, and means nothing in a request with credentials.
+    expect(allowed).toEqual(expect.arrayContaining(["*", "authorization", "content-type"]));
+  });
 
   it("explains unusable rules", () => {
     expect(ruleProblem(newRule("block"))).toMatch(/URL filter/);
