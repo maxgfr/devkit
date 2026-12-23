@@ -1,5 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { fakeBrowser } from "wxt/testing/fake-browser";
 import { ACTIONS } from "../src/lib/actions";
+import { importCookies } from "../src/lib/cookie-jar";
 import {
   cookieKey,
   cookiesFileName,
@@ -157,6 +159,41 @@ describe("other formats", () => {
     expect([a!.hostOnly, b!.hostOnly]).toEqual([false, true]);
     expect(parseCookieFile(toNetscape(JAR, { now: NOW }))).toHaveLength(3);
     expect(() => parseCookieFile("nothing here")).toThrow(/no cookie found/);
+  });
+
+  it("imports a Playwright storage state and the SameSite names other tools write", () => {
+    const state = JSON.stringify({
+      cookies: [
+        { name: "a", value: "1", domain: "x.org", path: "/", expires: -1, httpOnly: true, secure: false, sameSite: "Lax" },
+        { name: "b", value: "2", domain: ".x.org", path: "/", expires: NOW, httpOnly: false, secure: true, sameSite: "None" },
+        { name: "c", value: "3", domain: "x.org", sameSite: null },
+      ],
+      origins: [],
+    });
+    const cookies = parseCookieFile(state);
+    expect(cookies.map((c) => c.sameSite)).toEqual(["lax", "no_restriction", "unspecified"]);
+    expect(cookies.map((c) => [c.session, c.expirationDate])).toEqual([
+      [true, undefined],
+      [false, NOW],
+      [true, undefined],
+    ]);
+    expect(() => parseCookieFile("{}")).toThrow(/no cookie found/);
+  });
+
+  it("counts what Chrome wrote, refused and what had expired", async () => {
+    const set = vi.spyOn(fakeBrowser.cookies, "set").mockImplementation((async (c: { name: string }) => {
+      if (c.name === "denied") throw new Error("No host permissions for cookies");
+      return c.name === "null" ? null : c;
+    }) as never);
+    const jar = [
+      cookie({ name: "ok" }),
+      cookie({ name: "denied" }),
+      cookie({ name: "null" }),
+      cookie({ name: "old", session: false, expirationDate: NOW - 1 }),
+    ];
+    const r = await importCookies(jar, NOW);
+    expect(r).toMatchObject({ written: 1, expired: 1, refused: [{ name: "denied" }, { name: "null" }] });
+    expect(set).toHaveBeenCalledTimes(3);
   });
 
   it("picks the format by name", () => {

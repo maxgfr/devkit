@@ -5,7 +5,7 @@ import { runInTab } from "../../lib/inject";
 import { ALL_SITES, ensurePermission } from "../../lib/permissions";
 import { cookiesMarkdown } from "../../lib/agent/security";
 import { plural } from "../../lib/agent-md";
-import { readCookies } from "../../lib/cookie-jar";
+import { cookieUrl, importCookies, readCookies, writeCookie } from "../../lib/cookie-jar";
 import {
   cookieKey,
   cookiesFileName,
@@ -131,10 +131,6 @@ export function SiteData() {
 
 type Cookie = Browser.cookies.Cookie;
 
-function cookieUrl(c: Cookie) {
-  return `http${c.secure ? "s" : ""}://${c.domain.replace(/^\./, "")}${c.path}`;
-}
-
 export function Cookies() {
   const page = usePage();
   const toast = useToast();
@@ -179,27 +175,21 @@ export function Cookies() {
 
   const save = async (c: Cookie, original?: Cookie) => {
     try {
-      if (original && (original.name !== c.name || original.domain !== c.domain || original.path !== c.path))
+      const moved = original && (original.name !== c.name || original.domain !== c.domain || original.path !== c.path);
+      if (moved)
         await browser.cookies.remove({
           url: cookieUrl(original),
           name: original.name,
           storeId: original.storeId,
           partitionKey: original.partitionKey,
         });
-      await browser.cookies.set({
-        url: cookieUrl(c),
-        name: c.name,
-        value: c.value,
-        domain: c.hostOnly ? undefined : c.domain,
-        path: c.path,
-        secure: c.secure,
-        httpOnly: c.httpOnly,
-        sameSite: c.sameSite,
-        expirationDate: c.session ? undefined : c.expirationDate,
-        storeId: c.storeId,
-        // Only set for partitioned cookies, so Chrome versions without CHIPS support never see it.
-        ...(c.partitionKey ? { partitionKey: c.partitionKey } : {}),
-      });
+      try {
+        await writeCookie(c);
+      } catch (e) {
+        // Refused: the cookie being edited must not be lost.
+        if (moved) await writeCookie(original).catch(() => undefined);
+        throw e;
+      }
       toast(`Saved ${c.name}.`);
       setEditing(null);
       cookies.run();
@@ -250,9 +240,13 @@ export function Cookies() {
                 if (!file) return;
                 try {
                   // A JSON export or a Netscape cookies.txt file.
-                  const items = parseCookieFile(await file.text()) as Cookie[];
-                  for (const c of items) await save(c);
-                  toast(`Imported ${items.length} cookies.`);
+                  const r = await importCookies(parseCookieFile(await file.text()));
+                  const left = [
+                    r.expired ? `${r.expired} already expired` : "",
+                    r.refused.length ? `${r.refused.length} refused (${r.refused[0]!.name}: ${r.refused[0]!.reason})` : "",
+                  ].filter(Boolean);
+                  toast(`Imported ${plural(r.written, "cookie")}${left.length ? `, ${left.join(", ")}` : ""}.`, left.length > 0);
+                  cookies.run();
                 } catch (e) {
                   toast(`Import failed: ${e}`, true);
                 }

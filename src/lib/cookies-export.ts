@@ -155,25 +155,37 @@ export function parseNetscape(text: string): ExportCookie[] {
   return out;
 }
 
-/** Cookies from an imported file: a JSON array (devkit's export, or most cookie editors') or a cookies.txt. */
+const SAME_SITE: Record<string, string> = { strict: "strict", lax: "lax", none: "no_restriction", no_restriction: "no_restriction" };
+
+/** Cookies from an imported file: a JSON array (devkit's export, or most cookie editors'), a Playwright storage state, or a cookies.txt. */
 export function parseCookieFile(text: string): ExportCookie[] {
   const trimmed = text.trim();
   if (trimmed.startsWith("[") || trimmed.startsWith("{")) {
     const data = JSON.parse(trimmed) as unknown;
-    const items = (Array.isArray(data) ? data : [data]) as Partial<ExportCookie>[];
-    return items
+    const inner = (data as { cookies?: unknown }).cookies;
+    type Item = Omit<Partial<ExportCookie>, "sameSite"> & { sameSite?: unknown; expires?: unknown };
+    const items = (Array.isArray(data) ? data : Array.isArray(inner) ? inner : [data]) as Item[];
+    const cookies = items
       .filter(
-        (c): c is Partial<ExportCookie> & { name: string; domain: string } => typeof c?.name === "string" && typeof c.domain === "string",
+        (c): c is Item & { name: string; domain: string } => typeof c?.name === "string" && typeof c.domain === "string",
       )
-      .map((c) => ({
+      .map(({ expires, storeId: _otherBrowser, ...c }) => {
+        // Playwright and Puppeteer write `expires` (-1 for a session cookie) and "Lax".
+        const expirationDate = c.expirationDate ?? (typeof expires === "number" && expires > 0 ? expires : undefined);
+        return {
         ...c,
+        ...(expirationDate === undefined ? {} : { expirationDate }),
+        sameSite: SAME_SITE[String(c.sameSite).toLowerCase()] ?? "unspecified",
         value: c.value ?? "",
         path: c.path ?? "/",
         secure: Boolean(c.secure),
         httpOnly: Boolean(c.httpOnly),
         hostOnly: c.hostOnly ?? !c.domain.startsWith("."),
-        session: c.session ?? !c.expirationDate,
-      }));
+        session: c.session ?? !expirationDate,
+        };
+      });
+    if (!cookies.length) throw new Error("no cookie found: each one needs a name and a domain");
+    return cookies;
   }
   const cookies = parseNetscape(text);
   if (!cookies.length) throw new Error("no cookie found: expected a JSON array or a Netscape cookies.txt file");
