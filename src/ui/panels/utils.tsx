@@ -29,7 +29,7 @@ const JSON_VIEW_LABELS: Record<string, string> = { ts: "TypeScript", schema: "JS
 export function Json() {
   const page = usePage();
   const toast = useToast();
-  const [text, setText] = useStored("util.json", "");
+  const [text, setText] = useStored("util.json", "", "session");
   const [view, setView] = useState<"pretty" | "tree" | "ts" | "schema" | "zod" | "paths" | "min">("pretty");
   const [sorted, setSorted] = useState(false);
   const parsed = useMemo(() => (text.trim() ? parseJson(text) : null), [text]);
@@ -120,7 +120,7 @@ export function Json() {
 }
 
 export function Jwt() {
-  const [token, setToken] = useStored("util.jwt", "");
+  const [token, setToken] = useStored("util.jwt", "", "session");
   const decoded = useMemo(() => {
     if (!token.trim()) return null;
     try {
@@ -171,7 +171,7 @@ const CODECS: [Codec, string][] = [
 ];
 
 export function Encode() {
-  const [text, setText] = useStored("util.encode", "");
+  const [text, setText] = useStored("util.encode", "", "session");
   const [codec, setCodec] = useState<Codec>("base64");
   const run = (fn: () => string) => {
     try {
@@ -217,7 +217,7 @@ export function Encode() {
 }
 
 export function Hash() {
-  const [text, setText] = useStored("util.hash", "");
+  const [text, setText] = useStored("util.hash", "", "session");
   const [key, setKey] = useState("");
   const [rows, setRows] = useState<[string, string][]>([]);
   useEffect(() => {
@@ -477,8 +477,8 @@ export function Regex() {
 }
 
 export function Diff() {
-  const [a, setA] = useStored("util.diff.a", "");
-  const [b, setB] = useStored("util.diff.b", "");
+  const [a, setA] = useStored("util.diff.a", "", "session");
+  const [b, setB] = useStored("util.diff.b", "", "session");
   const result = useMemo(() => {
     try {
       return { lines: diffLines(a, b) };

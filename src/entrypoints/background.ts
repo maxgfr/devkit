@@ -15,6 +15,7 @@ import { registerRedirects } from "../lib/redirects-bg";
 import { defaults, FORGE_KEY, type ForgeSettings } from "../lib/forge";
 import { migrateRepoDepsBox } from "../lib/repo-deps-box";
 import { loadPackageInfo, type PackageInfoMessage } from "../lib/repo-deps-info";
+import { PASTED_TEXT_KEYS } from "../lib/utils/pasted";
 
 const MENU = {
   page: "devkit-ask-page",
@@ -115,7 +116,9 @@ export default defineBackground(() => {
   browser.runtime.onInstalled.addListener(({ reason }) => {
     createMenus();
     browser.sidePanel.setPanelBehavior({ openPanelOnActionClick: false }).catch(() => undefined);
-    if (reason === "update") unregisterLegacyDataViewer().catch(() => undefined);
+    if (reason !== "update") return;
+    unregisterLegacyDataViewer().catch(() => undefined);
+    browser.storage.local.remove(PASTED_TEXT_KEYS).catch(() => undefined);
   });
   browser.runtime.onStartup.addListener(createMenus);
   registerRecorder();

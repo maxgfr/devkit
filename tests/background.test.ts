@@ -79,6 +79,16 @@ describe("steps recorder", () => {
   });
 });
 
+describe("updating devkit", () => {
+  it("removes from the disk the tokens and texts that earlier versions kept there", () => {
+    const removed = () => fake.calls.filter((c) => c.path === "storage.local.remove").flatMap((c) => c.args[0]);
+    fire("runtime.onInstalled", { reason: "install" });
+    expect(removed()).toEqual([]);
+    fire("runtime.onInstalled", { reason: "update" });
+    expect(removed()).toEqual(expect.arrayContaining(["util.jwt", "util.json", "util.hash"]));
+  });
+});
+
 describe("toolbar badge", () => {
   const texts = (tabId: number) =>
     fake.calls
