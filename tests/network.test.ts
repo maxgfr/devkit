@@ -23,7 +23,10 @@ describe("DNR rules", () => {
   it("lets requests with a token or credentials through the CORS rule", () => {
     const [rule] = toDnrRules([{ ...newRule("cors"), match: "||localhost:8080", origin: "http://localhost:3000" } as NetRule]);
     const headers = (rule!.action as { responseHeaders: { header: string; value: string }[] }).responseHeaders;
-    const allowed = headers.find((h) => h.header === "access-control-allow-headers")!.value.toLowerCase().split(", ");
+    const allowed = headers
+      .find((h) => h.header === "access-control-allow-headers")!
+      .value.toLowerCase()
+      .split(", ");
     // "*" does not cover Authorization, and means nothing in a request with credentials.
     expect(allowed).toEqual(expect.arrayContaining(["*", "authorization", "content-type"]));
   });
@@ -112,7 +115,9 @@ describe("saving and restoring rules", () => {
   });
 
   it("reads the rules of a file field by field, and refuses what is no rule", () => {
-    expect(readRules([{ kind: "cors", match: "||a.b", enabled: "yes" }])).toMatchObject([{ kind: "cors", match: "||a.b", enabled: true, origin: "*" }]);
+    expect(readRules([{ kind: "cors", match: "||a.b", enabled: "yes" }])).toMatchObject([
+      { kind: "cors", match: "||a.b", enabled: true, origin: "*" },
+    ]);
     for (const bad of [{}, [{ match: "x" }], [null], "text"]) expect(readRules(bad)).toBeNull();
   });
 

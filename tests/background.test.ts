@@ -84,7 +84,8 @@ describe("toolbar badge", () => {
     fake.calls
       .filter((c) => c.path === "action.setBadgeText" && (c.args[0] as { tabId: number }).tabId === tabId)
       .map((c) => (c.args[0] as { text: string }).text);
-  const errors = (id: number, url: string, count: number) => send({ type: "devkit:errors", count }, { id: "devkit", tab: { id, url }, url });
+  const errors = (id: number, url: string, count: number) =>
+    send({ type: "devkit:errors", count }, { id: "devkit", tab: { id, url }, url });
 
   it("keeps the production badge when errors come in after Chrome restarted the service worker", async () => {
     fake.stored.local!.envGroups = [
@@ -129,7 +130,9 @@ describe("tracing a URL", () => {
         res.text = () => new Promise((_ok, fail) => init?.signal?.addEventListener("abort", () => fail(init.signal!.reason)));
       return res;
     });
-    const answers = Promise.all(["https://a.example/endless", "https://a.example/next"].map((url) => send({ type: REDIRECT_TRACE, url }, PANEL)));
+    const answers = Promise.all(
+      ["https://a.example/endless", "https://a.example/next"].map((url) => send({ type: REDIRECT_TRACE, url }, PANEL)),
+    );
     const got = await Promise.race([answers, new Promise((r) => setTimeout(() => r("blocked"), 1000))]);
     expect(got).toMatchObject([{ chain: { hops: [{ error: "No complete answer after 25 s" }] } }, { chain: { hops: [{ status: 200 }] } }]);
   });

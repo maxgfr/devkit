@@ -381,7 +381,9 @@ export function renderContext(raw: PageContext, parts: ContextPart[], maxChars =
   const fixed = redactKeyedText(out.join("\n"));
   if (has("text") && ctx.page) {
     const room = Math.max(1000, maxChars - fixed.length - 200);
-    const text = redactKeyedText(ctx.page.text).replace(/\n{3,}/g, "\n\n").trim();
+    const text = redactKeyedText(ctx.page.text)
+      .replace(/\n{3,}/g, "\n\n")
+      .trim();
     const cut = text.length > room ? `${text.slice(0, room)}\n[… ${text.length - room} more characters cut]` : text;
     return `${fixed}\n${section(ctx.page.readable ? "Main content (Readability)" : "Page text", cut)}`;
   }

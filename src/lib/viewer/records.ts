@@ -61,7 +61,13 @@ export function recordsOf(value: unknown): Records | null {
   }
   const rows = items.map((item) =>
     columns.map((c, i) =>
-      isPlainObject(item) ? (i < keys && Object.hasOwn(item, c) ? (writtenNumber(item, c) ?? cellText(item[c])) : "") : i < keys ? "" : cellText(item),
+      isPlainObject(item)
+        ? i < keys && Object.hasOwn(item, c)
+          ? (writtenNumber(item, c) ?? cellText(item[c]))
+          : ""
+        : i < keys
+          ? ""
+          : cellText(item),
     ),
   );
   return { columns, rows, values: items };

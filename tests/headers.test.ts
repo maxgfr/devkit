@@ -63,9 +63,9 @@ describe("security headers", () => {
       detail: "Weak: 'unsafe-inline' scripts, 'unsafe-eval'",
     });
     // A nonce turns 'unsafe-inline' off; an unsafe style is not an unsafe script.
-    expect(
-      csp("script-src 'nonce-a' 'unsafe-inline'; style-src 'unsafe-inline'; object-src 'none'; frame-ancestors 'none'").level,
-    ).toBe("good");
+    expect(csp("script-src 'nonce-a' 'unsafe-inline'; style-src 'unsafe-inline'; object-src 'none'; frame-ancestors 'none'").level).toBe(
+      "good",
+    );
     // Two policies: both apply.
     expect(csp("default-src *; frame-ancestors 'none', script-src 'self'; object-src 'none'").level).toBe("good");
 

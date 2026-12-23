@@ -28,7 +28,6 @@ export function diffLines(a: string, b: string): DiffLine[] {
   }
   while (i < n) out.push({ kind: "del", text: x[i]!, a: head + ++i });
   while (j < m) out.push({ kind: "add", text: y[j]!, b: head + ++j });
-  for (let k = tail; k > 0; k--)
-    out.push({ kind: "same", text: from[from.length - k]!, a: from.length - k + 1, b: to.length - k + 1 });
+  for (let k = tail; k > 0; k--) out.push({ kind: "same", text: from[from.length - k]!, a: from.length - k + 1, b: to.length - k + 1 });
   return out;
 }

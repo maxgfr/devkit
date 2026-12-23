@@ -81,14 +81,7 @@ export function createJsonTree(ctx: ViewCtx, value: unknown, items?: RootItems):
 
   const itemIndex = (path: string, depth: number) => (items && depth === 1 ? itemPath(path)?.index : undefined);
 
-  const buildNode = (
-    key: string | number | null,
-    v: unknown,
-    path: string,
-    depth: number,
-    inMatch: boolean,
-    written?: string,
-  ): NodeCtl => {
+  const buildNode = (key: string | number | null, v: unknown, path: string, depth: number, inMatch: boolean, written?: string): NodeCtl => {
     budget--;
     const node = el("div", "node");
     node.dataset.path = path;
