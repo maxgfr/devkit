@@ -17,20 +17,26 @@ export function installErrorCapture(): number {
   const list: Entry[] = [];
   w.__devkitErrors = list;
   const total = () => list.reduce((s, e) => s + e.count, 0);
-  const push = (e: Omit<Entry, "time" | "count">) => {
+  const push = (entry: Omit<Entry, "time" | "count">) => {
+    // Cut before comparing: a long message seen again must be found in the list.
+    const e = { ...entry, message: entry.message.slice(0, 2000), stack: entry.stack?.slice(0, 4000) };
     const same = list.find((x) => x.kind === e.kind && x.message === e.message && x.source === e.source && x.line === e.line);
     if (same) same.count++;
-    else if (list.length < 300)
-      list.push({ ...e, message: e.message.slice(0, 2000), stack: e.stack?.slice(0, 4000), time: Date.now(), count: 1 });
+    else if (list.length < 300) list.push({ ...e, time: Date.now(), count: 1 });
     window.postMessage({ __devkit: "errors", count: total() }, "*");
   };
   const text = (v: unknown): string => {
-    if (v instanceof Error) return `${v.name}: ${v.message}`;
-    if (typeof v === "string") return v;
+    // Never throws: this runs inside the page's own console.error.
     try {
-      return JSON.stringify(v);
+      if (v instanceof Error) return `${v.name}: ${v.message}`;
+      if (typeof v === "string") return v;
+      return JSON.stringify(v) ?? String(v);
     } catch {
-      return String(v);
+      try {
+        return String(v);
+      } catch {
+        return "[value that cannot be shown]";
+      }
     }
   };
   window.addEventListener(
