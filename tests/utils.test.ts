@@ -99,6 +99,17 @@ describe("regex & diff", () => {
   it("diffs lines", () => {
     expect(diffLines("a\nb\nc", "a\nx\nc").map((l) => l.kind)).toEqual(["same", "del", "add", "same"]);
   });
+  it("diffs large texts that differ in a few lines, with the right line numbers", () => {
+    const lines = Array.from({ length: 8000 }, (_, i) => `line ${i + 1}`);
+    const changed = lines.map((l, i) => (i === 3999 ? "changed" : l)).concat("added");
+    const diff = diffLines([...lines, "end"].join("\n"), [...changed, "end"].join("\n"));
+    expect(diff.filter((l) => l.kind !== "same")).toEqual([
+      { kind: "del", text: "line 4000", a: 4000 },
+      { kind: "add", text: "changed", b: 4000 },
+      { kind: "add", text: "added", b: 8001 },
+    ]);
+    expect(diff.at(-1)).toEqual({ kind: "same", text: "end", a: 8001, b: 8002 });
+  });
 });
 
 describe("cron", () => {
