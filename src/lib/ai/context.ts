@@ -1,6 +1,7 @@
 import { type Audit, auditContext } from "../a11y";
 import { filesLines } from "../agent/agents";
 import { dataLayerMarkdown } from "../agent/inspect";
+import { redactStrings } from "../bug-report";
 import { type DataLayerAnalysis, entryPath, paramsPreview } from "../datalayer";
 import type { Check } from "../headers";
 import { blockFindings, groupFindings, type JsonLdReport } from "../jsonld";
@@ -12,6 +13,7 @@ import type { LandmarksSnapshot } from "../page/landmarks";
 import { IMPACT_TEXT, type Readiness, type ReadinessInputs } from "../readiness";
 import type { Tech } from "../tech";
 import { RISK_TEXT } from "../webmcp";
+import { redactKeyedText } from "./redact";
 
 export interface CapturedError {
   kind: "error" | "rejection" | "console";
@@ -266,8 +268,12 @@ function section(title: string, body: string) {
   return `## ${title}${PANEL[title] ? ` (devkit panel: ${PANEL[title]})` : ""}\n${body.trim()}\n`;
 }
 
-/** The context as Markdown sections, the page text cut first so the whole fits `maxChars`. */
-export function renderContext(ctx: PageContext, parts: ContextPart[], maxChars = 60_000): string {
+/**
+ * The context as Markdown sections, the page text cut first so the whole fits `maxChars`. Keys, tokens and
+ * credentials are masked: this text goes to the model's provider.
+ */
+export function renderContext(raw: PageContext, parts: ContextPart[], maxChars = 60_000): string {
+  const ctx = redactStrings(raw).value;
   const has = (p: ContextPart) => parts.includes(p);
   const out: string[] = [`# Page\nURL: ${ctx.url}\nTitle: ${ctx.title}\n`];
   if (has("selection") && ctx.selection) out.push(section("Selected text", "```\n" + ctx.selection + "\n```"));
@@ -372,10 +378,10 @@ export function renderContext(ctx: PageContext, parts: ContextPart[], maxChars =
   if (has("datalayer") && ctx.datalayer) out.push(section("dataLayer (GA4, Consent Mode, GTM)", dataLayerContext(ctx.datalayer)));
   if (has("readiness") && ctx.readiness) out.push(section("Agent readiness", readinessContext(ctx.readiness)));
 
-  const fixed = out.join("\n");
+  const fixed = redactKeyedText(out.join("\n"));
   if (has("text") && ctx.page) {
     const room = Math.max(1000, maxChars - fixed.length - 200);
-    const text = ctx.page.text.replace(/\n{3,}/g, "\n\n").trim();
+    const text = redactKeyedText(ctx.page.text).replace(/\n{3,}/g, "\n\n").trim();
     const cut = text.length > room ? `${text.slice(0, room)}\n[… ${text.length - room} more characters cut]` : text;
     return `${fixed}\n${section(ctx.page.readable ? "Main content (Readability)" : "Page text", cut)}`;
   }

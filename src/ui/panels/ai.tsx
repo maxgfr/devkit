@@ -7,6 +7,7 @@ import { estimateCost, formatUsd, unifiedModels } from "../../lib/ai/catalog";
 import { type ContextPart, contextBudget, PART_LABELS, renderContext } from "../../lib/ai/context";
 import { gatherContext } from "../../lib/ai/gather";
 import { AI_ACTIONS, type AiAction, SYSTEM_PROMPT } from "../../lib/ai/prompts";
+import { redactKeyedText } from "../../lib/ai/redact";
 import { aiStore } from "../../lib/ai/settings";
 import { ensurePermission } from "../../lib/permissions";
 import { AnswerView, modelLabel, NoModel, useAnswer, useModel } from "../ai-chat";
@@ -253,7 +254,7 @@ export function Ask({ params }: { params?: Record<string, string> }) {
       contextText = renderContext(ctx, ctxParts, budget);
       screenshot = ctx.screenshot ?? (capabilities.vision ? (ctx.elementImage ?? ctx.reportImage) : undefined);
     } else if (selection) {
-      contextText = `## Selected text\n\`\`\`\n${selection}\n\`\`\``;
+      contextText = `## Selected text\n\`\`\`\n${redactKeyedText(selection)}\n\`\`\``;
     }
     const content = contextText ? `${contextText}\n\n# Request\n${prompt}` : prompt;
     const userMessage: ModelMessage = screenshot

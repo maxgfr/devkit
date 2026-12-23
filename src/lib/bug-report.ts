@@ -8,6 +8,7 @@ import { describeStep, playwrightTest, type Step } from "./steps";
 
 export * from "./steps";
 import { formatBytes } from "./storage-usage";
+import { setOwn } from "./utils/own";
 import { formatVital, rateVital, RATING_TEXT, VITALS, type VitalName } from "./viz";
 
 /* Parts */
@@ -207,11 +208,56 @@ export function createRedactor(corpus: string): Redactor {
     redact: (text) => {
       let out = text;
       for (const [value, masked] of sorted) if (value && out.includes(value)) out = out.split(value).join(masked);
+      // A text may be masked twice (the data, then the page made from it).
       return out.replace(URL_PARAM, (whole, sep: string, name: string, value: string) =>
-        SENSITIVE_PARAM.test(name) && value.length >= 4 ? `${sep}${name}=[redacted]` : whole,
+        SENSITIVE_PARAM.test(name) && value.length >= 4 && !value.startsWith("[redacted") ? `${sep}${name}=[redacted]` : whole,
       );
     },
   };
+}
+
+const isPlain = (v: object) => {
+  const proto = Object.getPrototypeOf(v);
+  return proto === Object.prototype || proto === null;
+};
+
+/**
+ * A copy of `value` with the secrets of every string masked, each string searched whole. Run it before anything
+ * is cut or laid out: the scanner does not recognize half a token, nor one whose text was escaped. Image data
+ * URLs are left as they are.
+ */
+export function redactStrings<T>(value: T): { value: T; redactor: Redactor } {
+  const strings: string[] = [];
+  const isImage = (s: string) => s.startsWith("data:image/");
+  const seen = new Set<object>();
+  const collect = (v: unknown): void => {
+    if (typeof v === "string") {
+      if (!isImage(v)) strings.push(v);
+    } else if (v && typeof v === "object" && !seen.has(v) && (Array.isArray(v) || isPlain(v))) {
+      seen.add(v);
+      for (const x of Object.values(v)) collect(x);
+    }
+  };
+  collect(value);
+  const redactor = createRedactor(strings.join("\n"));
+  const copies = new Map<object, unknown>();
+  const walk = (v: unknown): unknown => {
+    if (typeof v === "string") return isImage(v) ? v : redactor.redact(v);
+    if (!v || typeof v !== "object" || !(Array.isArray(v) || isPlain(v))) return v;
+    const known = copies.get(v);
+    if (known) return known;
+    if (Array.isArray(v)) {
+      const list: unknown[] = [];
+      copies.set(v, list);
+      for (const x of v) list.push(walk(x));
+      return list;
+    }
+    const out: Record<string, unknown> = {};
+    copies.set(v, out);
+    for (const [k, x] of Object.entries(v)) setOwn(out, k, walk(x));
+    return out;
+  };
+  return { value: walk(value) as T, redactor };
 }
 
 /* The report */
