@@ -403,6 +403,24 @@ describe("in-page recorder", () => {
   };
   const key = (el: Element, k: string) => el.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, composed: true }));
 
+  it("never records the characters typed with Option or AltGr in a field", () => {
+    const { steps } = setup();
+    const press = (el: Element, init: KeyboardEventInit) => {
+      const event = new KeyboardEvent("keydown", { bubbles: true, composed: true, ...init });
+      Object.defineProperty(event, "isTrusted", { value: true });
+      el.dispatchEvent(event);
+    };
+    press($("#pw"), { key: "@", altKey: true });
+    press($("#pw"), { key: "AltGraph", ctrlKey: true, altKey: true });
+    press($("#pw"), { key: "€", ctrlKey: true, altKey: true });
+    press($("#email"), { key: "Dead", altKey: true });
+    expect(steps).toEqual([]);
+    // Shortcuts stay: with Control or Meta in a field, with Alt out of one.
+    press($("#pw"), { key: "s", ctrlKey: true });
+    press($("#save"), { key: "k", altKey: true });
+    expect(steps.map((s) => s.key)).toEqual(["Control+S", "Alt+K"]);
+  });
+
   it("knows typing targets", () => {
     setup();
     expect(isTypingTarget($("#email"))).toBe(true);

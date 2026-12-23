@@ -77,7 +77,7 @@ function eventTarget(e: Event): Element | null {
 }
 
 function keyName(e: KeyboardEvent): string | null {
-  if (["Shift", "Control", "Alt", "Meta", "CapsLock"].includes(e.key)) return null;
+  if (["Shift", "Control", "Alt", "AltGraph", "Meta", "CapsLock"].includes(e.key)) return null;
   const mods = [e.ctrlKey && "Control", e.altKey && "Alt", e.metaKey && "Meta", e.shiftKey && e.key.length > 1 && "Shift"].filter(Boolean);
   if (mods.length) return [...mods, e.key.length === 1 ? e.key.toUpperCase() : e.key].join("+");
   return e.key === "Enter" || e.key === "Escape" ? e.key : null;
@@ -155,6 +155,9 @@ export function createRecorder(send: (step: Step) => void) {
     const key = keyName(e);
     if (!key) return;
     const el = eventTarget(e);
+    // Option on macOS and AltGr (Control + Alt) on Windows type characters such as "@" or "€": in a field that is
+    // typed text, recorded masked by the input event, not a shortcut.
+    if (el && e.altKey && !e.metaKey && (e.key.length === 1 || e.key === "Dead") && isTypingTarget(el)) return;
     const focused = el && el !== document.body && el !== document.documentElement ? el : null;
     emit({ kind: "press", key, target: focused ? describeTarget(focused) : undefined });
   };
