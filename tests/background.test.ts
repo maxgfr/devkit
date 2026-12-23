@@ -1,4 +1,5 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { MOCK_MESSAGE } from "../src/lib/mocks";
 import { REDIRECT_TRACE } from "../src/lib/redirects";
 
 // The service worker's listeners run against a stand-in for the whole extension API: every call resolves to
@@ -62,6 +63,14 @@ afterEach(() => {
 });
 
 const PANEL = { id: "devkit", url: "chrome-extension://devkit/sidepanel.html" };
+
+describe("API mocks", () => {
+  it("answers devkit's own pages only: they attach the debugger to a tab", async () => {
+    const message = { type: MOCK_MESSAGE, op: "status", tabId: 3 };
+    expect(await send(message, { id: "devkit", tab: { id: 3 }, frameId: 0, url: "https://evil.example/" })).toBeUndefined();
+    expect(await send(message, PANEL)).toMatchObject({ ok: true });
+  });
+});
 
 describe("steps recorder", () => {
   it("tells the side panel when the recording could not be saved", async () => {

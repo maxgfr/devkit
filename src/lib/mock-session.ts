@@ -279,8 +279,10 @@ export function installMockSession() {
     for (const [tabId, rt] of tabs) if ((await rt).state.on) applyPatterns(tabId).catch(() => undefined);
   });
 
-  browser.runtime.onMessage.addListener((message: MockRequest, _sender, sendResponse) => {
+  browser.runtime.onMessage.addListener((message: MockRequest, sender, sendResponse) => {
     if (message?.type !== MOCK_MESSAGE) return;
+    // It attaches the debugger and reads response bodies: devkit's own pages only, never a content script.
+    if (!sender.url?.startsWith(browser.runtime.getURL("/"))) return;
     handle(message).then(sendResponse, (e) => sendResponse({ ok: false, error: e instanceof Error ? e.message : String(e) }));
     return true;
   });
