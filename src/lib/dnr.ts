@@ -35,7 +35,8 @@ export interface CorsRule extends Base {
 
 export type NetRule = HeaderRule | RedirectRule | BlockRule | CorsRule;
 
-const ALL_TYPES = [
+/** A rule that names no resource type leaves the page itself (`main_frame`) out: list them all. */
+export const ALL_TYPES = [
   "main_frame",
   "sub_frame",
   "stylesheet",

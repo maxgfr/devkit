@@ -2,6 +2,7 @@ import { browser } from "wxt/browser";
 import { quickReport } from "./bug-report-gather";
 import { readCookies } from "./cookie-jar";
 import { toNetscape } from "./cookies-export";
+import { ALL_TYPES } from "./dnr";
 import { runInTab } from "./inject";
 import { DATA_VIEWER_FILE, dataViewerMessage } from "./data-viewer";
 import { JSON_VIEWER_HOST_ID } from "./json-viewer";
@@ -198,7 +199,7 @@ export const ACTIONS: ActionDef[] = [
                 { header: "pragma", operation: "set", value: "no-cache" },
               ],
             },
-            condition: { tabIds: [tabId] },
+            condition: { tabIds: [tabId], resourceTypes: [...ALL_TYPES] },
           },
         ],
       } as never);

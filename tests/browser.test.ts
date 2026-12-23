@@ -34,6 +34,14 @@ describe("actions & registry", () => {
     expect(actionBlocker(action, actionContext({ id: 1, url: "chrome://newtab" } as never))).toMatch(/web pages/);
     expect(actionBlocker(action, actionContext({ id: 1, url: "https://ex.com" } as never))).toBeNull();
   });
+  it("sends no-cache for the page itself too, not only for what it loads", async () => {
+    vi.spyOn(fakeBrowser.declarativeNetRequest, "getSessionRules").mockResolvedValue([] as never);
+    const update = vi.spyOn(fakeBrowser.declarativeNetRequest, "updateSessionRules").mockResolvedValue(undefined as never);
+    await findAction("toggle-no-cache")!.run(actionContext({ id: 1, url: "https://ex.com" } as never)!);
+    // Chrome leaves main_frame out of a rule that names no resource type.
+    const [rule] = (update.mock.calls[0]![0] as { addRules: { condition: { resourceTypes?: string[] } }[] }).addRules;
+    expect(rule!.condition.resourceTypes).toEqual(expect.arrayContaining(["main_frame", "sub_frame", "script", "xmlhttprequest"]));
+  });
   it("has unique ids across actions and panels", () => {
     const ids = [...ACTIONS.map((a) => a.id), ...PANELS.map((p) => p.id)];
     expect(new Set(ids).size).toBe(ids.length);
