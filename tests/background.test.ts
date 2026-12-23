@@ -74,3 +74,30 @@ describe("steps recorder", () => {
     }
   });
 });
+
+describe("toolbar badge", () => {
+  const texts = (tabId: number) =>
+    fake.calls
+      .filter((c) => c.path === "action.setBadgeText" && (c.args[0] as { tabId: number }).tabId === tabId)
+      .map((c) => (c.args[0] as { text: string }).text);
+  const errors = (id: number, url: string, count: number) => send({ type: "devkit:errors", count }, { id: "devkit", tab: { id, url }, url });
+
+  it("keeps the production badge when errors come in after Chrome restarted the service worker", async () => {
+    fake.stored.local!.envGroups = [
+      {
+        id: "g",
+        name: "Shop",
+        envs: [
+          { label: "prod", origin: "https://shop.example", color: "#dc2626", danger: true },
+          { label: "dev", origin: "http://localhost:3000", color: "#16a34a", danger: false },
+        ],
+      },
+    ];
+    // Nothing was seen of these tabs since the start of this worker: the page was already loaded.
+    await errors(41, "https://shop.example/cart", 3);
+    await errors(42, "http://localhost:3000/", 3);
+    await settle();
+    expect(texts(41)).toEqual([]);
+    expect(texts(42)).toEqual(["3"]);
+  });
+});

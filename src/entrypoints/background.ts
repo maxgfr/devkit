@@ -43,6 +43,7 @@ function openPanel(windowId: number, route: Route) {
 }
 
 const errorCounts = new Map<number, number>();
+/** Whether a tab shows its environment's badge. Not known (no entry) once Chrome has restarted the service worker. */
 const envBadges = new Map<number, boolean>();
 
 function refreshBadge(tabId: number) {
@@ -52,10 +53,22 @@ function refreshBadge(tabId: number) {
   browser.action.setBadgeText({ tabId, text: n ? (n > 99 ? "99+" : String(n)) : "" }).catch(() => undefined);
 }
 
+async function countErrors(tabId: number, url: string | undefined, count: number) {
+  errorCounts.set(tabId, count);
+  // The environment's badge warns about production: an error count must not cover it after a restart.
+  if (!envBadges.has(tabId)) {
+    const danger = Boolean(matchEnv(await loadEnvs(), url)?.env.danger);
+    if (!envBadges.has(tabId)) envBadges.set(tabId, danger);
+  }
+  refreshBadge(tabId);
+}
+
 async function markEnv(tabId: number, url: string | undefined) {
   const match = matchEnv(await loadEnvs(), url);
   if (!match?.env.danger) {
-    if (envBadges.delete(tabId)) refreshBadge(tabId);
+    const shown = envBadges.get(tabId);
+    envBadges.set(tabId, false);
+    if (shown) refreshBadge(tabId);
     return;
   }
   envBadges.set(tabId, true);
@@ -142,10 +155,8 @@ export default defineBackground(() => {
   });
 
   browser.runtime.onMessage.addListener((message: { type?: string; count?: number }, sender) => {
-    if (message?.type === "devkit:errors" && sender.tab?.id !== undefined) {
-      errorCounts.set(sender.tab.id, message.count ?? 0);
-      refreshBadge(sender.tab.id);
-    }
+    if (message?.type === "devkit:errors" && sender.tab?.id !== undefined)
+      countErrors(sender.tab.id, sender.tab.url, message.count ?? 0).catch(() => undefined);
   });
 
   // The data page viewer's gate (json-viewer.content.ts) found a data document: inject the viewer itself,
