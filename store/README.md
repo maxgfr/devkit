@@ -39,7 +39,7 @@ devkit puts the tools a web developer keeps installing into one Chrome side pane
 CACHE & STORAGE
 • Hard reload, clear this site's cache, or a "fresh start" that clears every kind of site data for the origin and reloads
 • Turn the HTTP cache off for one tab
-• Edit cookies, localStorage and sessionStorage in place; export and import cookies as JSON; flag audit of risky cookies (no Secure, readable session cookies, SameSite=None, long expiry)
+• Edit cookies, localStorage and sessionStorage in place; export and import cookies as cookies.txt or JSON; flag audit of risky cookies (no Secure, readable session cookies, SameSite=None, long expiry)
 • Unregister service workers
 • Storage usage: quota, IndexedDB databases and record counts, Cache Storage sizes, OPFS, the largest Web Storage keys, service workers
 
