@@ -51,22 +51,28 @@ const patternToRegex = (p: string) =>
       .replace(/\\\$$/, "$")}`,
   );
 
-/** The group that applies to `agent`: the one naming the longest token the agent contains, else `*`. */
+/**
+ * The rules that apply to `agent`: those of the longest token the agent contains, else of `*`. Several groups for
+ * the same token count as one (RFC 9309).
+ */
 function groupFor(robots: Robots, agent: string): RobotsGroup | undefined {
   const a = agent.toLowerCase();
-  let best: { group: RobotsGroup; len: number } | undefined;
-  for (const g of robots.groups)
-    for (const x of g.agents) {
-      const token = x.toLowerCase();
-      if (token && token !== "*" && a.includes(token) && (!best || token.length > best.len)) best = { group: g, len: token.length };
-    }
-  return best?.group ?? robots.groups.find((g) => g.agents.includes("*"));
+  const tokens = robots.groups.flatMap((g) => g.agents.map((x) => x.toLowerCase()));
+  const named = tokens.filter((t) => t && t !== "*" && a.includes(t)).sort((x, y) => y.length - x.length)[0];
+  const groups = robots.groups.filter((g) => g.agents.some((x) => x.toLowerCase() === (named ?? "*")));
+  if (groups.length < 2) return groups[0];
+  return {
+    agents: groups.flatMap((g) => g.agents),
+    allow: groups.flatMap((g) => g.allow),
+    disallow: groups.flatMap((g) => g.disallow),
+    crawlDelay: groups.find((g) => g.crawlDelay)?.crawlDelay,
+  };
 }
 
 /** Whether robots.txt has a group naming `agent` itself, rather than leaving it to `User-agent: *`. */
 export function hasOwnGroup(robots: Robots, agent: string): boolean {
-  const group = groupFor(robots, agent);
-  return Boolean(group && !group.agents.includes("*"));
+  const a = agent.toLowerCase();
+  return robots.groups.some((g) => !g.agents.includes("*") && g.agents.some((x) => x && a.includes(x.toLowerCase())));
 }
 
 /**

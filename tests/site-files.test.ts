@@ -65,6 +65,11 @@ Sitemap: https://ex.com/sitemap.xml`);
     expect(isAllowed(robots, "Googlebot", "/private/public/a").allowed).toBe(true);
     expect(isAllowed(robots, "OtherBot", "/anything").allowed).toBe(false);
   });
+  it("reads several groups of the same agent as one", () => {
+    const split = parseRobots("User-agent: *\nDisallow: /a\n\nUser-agent: Googlebot\nDisallow: /g\n\nUser-agent: *\nDisallow: /b");
+    for (const path of ["/a", "/b"]) expect(isAllowed(split, "OtherBot", path).allowed, path).toBe(false);
+    expect(isAllowed(split, "Googlebot", "/b").allowed).toBe(true);
+  });
 });
 
 describe("sitemap & manifest", () => {
