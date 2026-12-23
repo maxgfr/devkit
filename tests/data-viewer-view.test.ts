@@ -31,6 +31,25 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+describe("data viewer: numbers JavaScript rounds", () => {
+  it("shows, finds and copies a 64-bit id as the document writes it", async () => {
+    expect(mountText('{"id":12345678901234567890,"n":1}', "application/json")).toBe("tree");
+    expect(node("$.id")!.querySelector(".n")!.textContent).toBe("12345678901234567890");
+    expect($(".banner")!.textContent).toContain("shown and copied as written");
+    const writeText = vi.fn(async () => undefined);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    btn("Copy").click();
+    await vi.waitFor(() => expect(writeText).toHaveBeenCalledWith(expect.stringContaining('"id": 12345678901234567890')));
+    filter("4567890");
+    expect(node("$.id")).not.toBeNull();
+    expect(node("$.n")).toBeNull();
+  });
+  it("says nothing about the other documents", () => {
+    mountText('{"id":1234567890123456,"s":"12345678901234567890"}', "application/json");
+    expect($(".banner")!.hidden).toBe(true);
+  });
+});
+
 describe("data viewer: YAML", () => {
   const YAML = "name: devkit\nlinks:\n  home: https://devkit.test/\ntags: [a, b]\nsteps:\n  - run: test\n  - run: build\n";
 

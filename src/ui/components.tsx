@@ -1,5 +1,6 @@
 import { Component, createContext, type ReactNode, useCallback, useContext, useState } from "react";
 import type { Level } from "../lib/headers";
+import { writtenNumber } from "../lib/utils/json-exact";
 import { LEVEL_TEXT, StatusIcon } from "./charts";
 
 export function Button({
@@ -242,11 +243,14 @@ export function JsonTree({
   depth = 0,
   open = 2,
   highlight,
+  written,
 }: {
   value: unknown;
   name?: string;
   depth?: number;
   open?: number;
+  /** A number as the document writes it, when JavaScript rounds it. */
+  written?: string;
   /** Marks this text in keys and values, and opens every level. */
   highlight?: string;
 }) {
@@ -262,7 +266,7 @@ export function JsonTree({
       <div>
         {key}
         <span className={cls}>
-          <Highlight text={JSON.stringify(value)} query={highlight} />
+          <Highlight text={written ?? JSON.stringify(value)} query={highlight} />
         </span>
       </div>
     );
@@ -284,7 +288,7 @@ export function JsonTree({
       </summary>
       <div className="children">
         {entries.map(([k, v]) => (
-          <JsonTree key={k} name={k} value={v} depth={depth + 1} open={open} highlight={highlight} />
+          <JsonTree key={k} name={k} value={v} depth={depth + 1} open={open} highlight={highlight} written={writtenNumber(value, k)} />
         ))}
       </div>
     </details>

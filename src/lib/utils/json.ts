@@ -1,3 +1,4 @@
+import { keepWritten, parseExact, writtenNumber } from "./json-exact";
 import { inferShape, shapeToTypeScript } from "./schema";
 
 export interface JsonResult {
@@ -30,9 +31,10 @@ export function lineColumn(text: string, position: number): { line: number; colu
   return { line: before.length, column: before[before.length - 1]!.length + 1 };
 }
 
+/** The parsed value, or where it fails. Write it with `jsonText`: long numbers keep the digits of the document. */
 export function parseJson(text: string): JsonResult {
   try {
-    return { ok: true, value: JSON.parse(text) };
+    return { ok: true, value: parseExact(text) };
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
     const lc = /line (\d+) column (\d+)/.exec(message);
@@ -43,12 +45,15 @@ export function parseJson(text: string): JsonResult {
 }
 
 export function sortKeys(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(sortKeys);
+  if (Array.isArray(value)) return keepWritten(value, value.map(sortKeys));
   if (value && typeof value === "object")
-    return Object.fromEntries(
-      Object.keys(value as object)
-        .sort()
-        .map((k) => [k, sortKeys((value as Record<string, unknown>)[k])]),
+    return keepWritten(
+      value,
+      Object.fromEntries(
+        Object.keys(value as object)
+          .sort()
+          .map((k) => [k, sortKeys((value as Record<string, unknown>)[k])]),
+      ),
     );
   return value;
 }
@@ -59,11 +64,11 @@ export function toTypeScript(value: unknown, name = "Root"): string {
 }
 
 /** Every leaf as `path = value`, e.g. `$.items[0].id = 42`. */
-export function jsonPaths(value: unknown, prefix = "$"): string[] {
-  if (Array.isArray(value)) return value.flatMap((v, i) => jsonPaths(v, `${prefix}[${i}]`));
+export function jsonPaths(value: unknown, prefix = "$", written?: string): string[] {
+  if (Array.isArray(value)) return value.flatMap((v, i) => jsonPaths(v, `${prefix}[${i}]`, writtenNumber(value, i)));
   if (value && typeof value === "object")
     return Object.entries(value as Record<string, unknown>).flatMap(([k, v]) =>
-      jsonPaths(v, /^[a-zA-Z_$][\w$]*$/.test(k) ? `${prefix}.${k}` : `${prefix}[${JSON.stringify(k)}]`),
+      jsonPaths(v, /^[a-zA-Z_$][\w$]*$/.test(k) ? `${prefix}.${k}` : `${prefix}[${JSON.stringify(k)}]`, writtenNumber(value, k)),
     );
-  return [`${prefix} = ${JSON.stringify(value)}`];
+  return [`${prefix} = ${written ?? JSON.stringify(value)}`];
 }

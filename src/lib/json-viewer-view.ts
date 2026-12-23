@@ -19,6 +19,7 @@ import {
 import { parseYaml, yamlProblemMessage } from "./formats/yaml";
 import { childPath, downloadName, formatSize, invalidMessage, JSON_VIEWER_HOST_ID, MAX_FORMAT_CHARS, rawJsonPre } from "./json-viewer";
 import { parseJson } from "./utils/json";
+import { hasWritten, jsonText } from "./utils/json-exact";
 import { type Body, elementFactory, type ViewCtx, XHTML } from "./viewer/ctx";
 import { createCsvTable, createRecordTable } from "./viewer/csv-table";
 import { CSS } from "./viewer/css";
@@ -176,7 +177,13 @@ interface FormatModel {
   body(ctx: ViewCtx): Body & { controls?: HTMLElement[] };
 }
 
-const pretty = (value: unknown) => JSON.stringify(value, null, 2) ?? "null";
+const pretty = (value: unknown) => jsonText(value, 2) ?? "null";
+
+const ROUNDED = {
+  tone: "info" as const,
+  title: "Numbers too long for JavaScript",
+  detail: " are shown and copied as written. Queries, types and the diff read them rounded.",
+};
 
 /** A query result's label: its path, or where a computed one (a slice, map, length…) comes from. */
 const hitLabel = (hit: QueryHit) => (hit.computed ? `computed from ${hit.path}` : hit.path);
@@ -192,7 +199,9 @@ function buildModel(format: DataFormat, source: PageSource, url: string): Format
       ...tree,
       ok: parsed.ok,
       ...(parsed.ok
-        ? {}
+        ? hasWritten(parsed.value)
+          ? { banner: ROUNDED }
+          : {}
         : {
             failure: "invalid" as const,
             banner: {

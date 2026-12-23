@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
+import { prettyJson } from "../src/lib/mocks";
 import { contrast, parseColor, toHex, toHsl } from "../src/lib/utils/color";
 import { explainCron } from "../src/lib/utils/cron";
 import { diffLines } from "../src/lib/utils/diff";
 import { base64Decode, base64Encode, decodeWith, encodeWith, htmlUnescape } from "../src/lib/utils/encode";
 import { hash, sri } from "../src/lib/utils/hash";
-import { jsonPaths, parseJson, toTypeScript } from "../src/lib/utils/json";
+import { jsonPaths, parseJson, sortKeys, toTypeScript } from "../src/lib/utils/json";
+import { jsonText } from "../src/lib/utils/json-exact";
 import { decodeJwt, jwtChecks } from "../src/lib/utils/jwt";
 import { runRegex } from "../src/lib/utils/regex";
 import { parseTime } from "../src/lib/utils/time";
@@ -143,6 +145,16 @@ describe("JSON tools", () => {
     const r = parseJson('{\n "a": 1,\n}');
     expect(r.ok).toBe(false);
     expect(r.line).toBe(3);
+  });
+  it("keeps every digit of the numbers JavaScript cannot hold", () => {
+    const text = '{"b":{"id":12345678901234567890},"a":[9007199254740993,1.50,1e400,100000000000000000000]}';
+    const { value } = parseJson(text);
+    expect(jsonText(value)).toBe('{"b":{"id":12345678901234567890},"a":[9007199254740993,1.5,1e400,100000000000000000000]}');
+    expect(jsonText(sortKeys(value))).toMatch(/^{"a":\[9007199254740993/);
+    expect(jsonPaths(value)).toContain("$.b.id = 12345678901234567890");
+    expect(prettyJson(text)).toContain('"id": 12345678901234567890');
+    // The value itself stays a plain one.
+    expect((value as { b: { id: number } }).b.id).toBe(12345678901234567000);
   });
   it("derives TypeScript types and paths", () => {
     const ts = toTypeScript({ id: 1, tags: ["a"], owner: { name: "x" } });

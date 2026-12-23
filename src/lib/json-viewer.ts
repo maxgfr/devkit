@@ -1,6 +1,7 @@
 // Pure logic of the data page viewer's JSON tree (src/lib/viewer/json-tree.ts, mounted by src/entrypoints/data-viewer.ts): no
 // browser APIs, so the content script and the tests share it. The other formats are in ./formats and
 // ./data-viewer.
+import { writtenNumber } from "./utils/json-exact";
 
 /**
  * Ids of the gate content script that earlier versions registered at runtime from Options › Data page
@@ -109,10 +110,10 @@ export function filterJson(value: unknown, query: string): FilterResult | null {
   if (!q) return null;
   const visible = new Set<string>();
   const matched = new Set<string>();
-  const walk = (v: unknown, path: string, key: string | number | null, ancestors: string[]): void => {
+  const walk = (v: unknown, path: string, key: string | number | null, ancestors: string[], written?: string): void => {
     const keyHit = typeof key === "string" && key.toLowerCase().includes(q);
     // `undefined` stands for a JSON Lines line that does not parse: it has no value to match.
-    const valueHit = !isContainer(v) && v !== undefined && String(v).toLowerCase().includes(q);
+    const valueHit = !isContainer(v) && v !== undefined && (written ?? String(v)).toLowerCase().includes(q);
     if (keyHit || valueHit) {
       matched.add(path);
       for (const a of ancestors) visible.add(a);
@@ -120,7 +121,7 @@ export function filterJson(value: unknown, query: string): FilterResult | null {
     }
     if (!isContainer(v)) return;
     const next = [...ancestors, path];
-    for (const [k, child] of entriesOf(v)) walk(child, childPath(path, k), k, next);
+    for (const [k, child] of entriesOf(v)) walk(child, childPath(path, k), k, next, writtenNumber(v, k));
   };
   walk(value, "$", null, []);
   return { visible, matched, count: matched.size };

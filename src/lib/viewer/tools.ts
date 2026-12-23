@@ -1,6 +1,7 @@
 // The data viewer's Types and Diff panels, for documents parsed to a value (JSON, YAML, JSON Lines).
 import type { DiffLine } from "../utils/diff";
 import { parseJson } from "../utils/json";
+import { jsonText } from "../utils/json-exact";
 import { inferShape, type Shape, shapeToJsonSchema, shapeToTypeScript, shapeToZod } from "../utils/schema";
 import type { ViewCtx } from "./ctx";
 import { diffJsonLines, diffJsonReport, type JsonChange } from "./json-diff";
@@ -17,7 +18,7 @@ const fmt = (n: number) => n.toLocaleString("en-US");
 export function preview(value: unknown, max = 120): string {
   let s: string;
   try {
-    s = value === undefined ? "undefined" : (JSON.stringify(value) ?? String(value));
+    s = value === undefined ? "undefined" : (jsonText(value) ?? String(value));
   } catch {
     s = String(value);
   }

@@ -12,6 +12,7 @@ import {
   kindOf,
   OPEN_DEPTH,
 } from "../json-viewer";
+import { writtenNumber } from "../utils/json-exact";
 import { type Body, linkTo, type ViewCtx } from "./ctx";
 
 /** Nodes built by one "Expand all" before it stops, to keep the tab responsive. */
@@ -55,7 +56,8 @@ export function createJsonTree(ctx: ViewCtx, value: unknown, items?: RootItems):
   let rootCtl: NodeCtl | null = null;
   const ctls = new WeakMap<Element, NodeCtl>();
 
-  const valueEl = (v: unknown): HTMLElement => {
+  /** `written`: a number as the document writes it, when JavaScript rounds it. */
+  const valueEl = (v: unknown, written?: string): HTMLElement => {
     const kind = kindOf(v);
     if (kind === "string") {
       const s = el("span", "s");
@@ -64,7 +66,7 @@ export function createJsonTree(ctx: ViewCtx, value: unknown, items?: RootItems):
       else s.textContent = JSON.stringify(str);
       return s;
     }
-    if (kind === "number") return el("span", "n", String(v));
+    if (kind === "number") return el("span", "n", written ?? String(v));
     if (kind === "boolean") return el("span", "b", String(v));
     return el("span", "null", "null");
   };
@@ -79,7 +81,14 @@ export function createJsonTree(ctx: ViewCtx, value: unknown, items?: RootItems):
 
   const itemIndex = (path: string, depth: number) => (items && depth === 1 ? itemPath(path)?.index : undefined);
 
-  const buildNode = (key: string | number | null, v: unknown, path: string, depth: number, inMatch: boolean): NodeCtl => {
+  const buildNode = (
+    key: string | number | null,
+    v: unknown,
+    path: string,
+    depth: number,
+    inMatch: boolean,
+    written?: string,
+  ): NodeCtl => {
     budget--;
     const node = el("div", "node");
     node.dataset.path = path;
@@ -122,7 +131,7 @@ export function createJsonTree(ctx: ViewCtx, value: unknown, items?: RootItems):
         const open = filter ? !inMatch && filter.visible.has(path) : depth < OPEN_DEPTH;
         if (open && budget > 0) expand(ctl);
       }
-    } else line.append(valueEl(v));
+    } else line.append(valueEl(v, written));
     return ctl;
   };
 
@@ -134,7 +143,7 @@ export function createJsonTree(ctx: ViewCtx, value: unknown, items?: RootItems):
     const inMatch = ctl.inMatch || (filter?.matched.has(ctl.path) ?? false);
     for (let i = ctl.rendered; i < end; i++) {
       const [k, v] = entries[i]!;
-      const child = buildNode(k, v, childPath(ctl.path, k), ctl.depth + 1, inMatch);
+      const child = buildNode(k, v, childPath(ctl.path, k), ctl.depth + 1, inMatch, writtenNumber(ctl.value, k));
       ctl.children.push(child);
       list.append(child.el);
     }

@@ -9,6 +9,7 @@ import { diffLines } from "../../lib/utils/diff";
 import { type Codec, decodeWith, encodeWith } from "../../lib/utils/encode";
 import { HASH_ALGOS, hash, hmac, sri } from "../../lib/utils/hash";
 import { jsonPaths, parseJson, sortKeys, toTypeScript } from "../../lib/utils/json";
+import { jsonText } from "../../lib/utils/json-exact";
 import { inferShape, shapeToJsonSchema, shapeToZod } from "../../lib/utils/schema";
 import { decodeJwt, jwtChecks } from "../../lib/utils/jwt";
 import { runRegex } from "../../lib/utils/regex";
@@ -36,9 +37,9 @@ export function Json() {
   const out = !parsed?.ok
     ? ""
     : view === "pretty"
-      ? JSON.stringify(value, null, 2)
+      ? (jsonText(value, 2) ?? "")
       : view === "min"
-        ? JSON.stringify(value)
+        ? (jsonText(value) ?? "")
         : view === "ts"
           ? toTypeScript(value)
           : view === "schema"
@@ -98,10 +99,10 @@ export function Json() {
               <input type="checkbox" checked={sorted} onChange={(e) => setSorted(e.target.checked)} /> Sort keys
             </label>
             <span className="grow" />
-            <Button size="small" onClick={() => setText(JSON.stringify(value, null, 2))}>
+            <Button size="small" onClick={() => setText(jsonText(value, 2) ?? "")}>
               Format input
             </Button>
-            <Button size="small" onClick={() => download("data.json", JSON.stringify(value, null, 2))}>
+            <Button size="small" onClick={() => download("data.json", jsonText(value, 2) ?? "")}>
               Download
             </Button>
           </div>

@@ -1,4 +1,5 @@
 // An array of objects (an API's list, query results) seen as a table: one row per item, one column per key.
+import { jsonText, writtenNumber } from "../utils/json-exact";
 
 export interface Records {
   columns: string[];
@@ -22,7 +23,7 @@ function cellText(v: unknown): string {
   if (typeof v === "string") return v;
   let s: string;
   try {
-    s = JSON.stringify(v) ?? String(v);
+    s = jsonText(v) ?? String(v);
   } catch {
     s = String(v);
   }
@@ -60,7 +61,7 @@ export function recordsOf(value: unknown): Records | null {
   }
   const rows = items.map((item) =>
     columns.map((c, i) =>
-      isPlainObject(item) ? (i < keys && Object.hasOwn(item, c) ? cellText(item[c]) : "") : i < keys ? "" : cellText(item),
+      isPlainObject(item) ? (i < keys && Object.hasOwn(item, c) ? (writtenNumber(item, c) ?? cellText(item[c])) : "") : i < keys ? "" : cellText(item),
     ),
   );
   return { columns, rows, values: items };

@@ -1,5 +1,6 @@
 import { base64Encode } from "./utils/encode";
 import { parseJson } from "./utils/json";
+import { jsonText } from "./utils/json-exact";
 
 /*
  * Mock API responses: the rules, how they match a request, and the CDP `Fetch` payloads they
@@ -183,7 +184,7 @@ export function bodyWarning(mock: Mock): string | null {
 
 export function prettyJson(text: string): string | null {
   const parsed = parseJson(text);
-  return parsed.ok ? JSON.stringify(parsed.value, null, 2) : null;
+  return parsed.ok ? (jsonText(parsed.value, 2) ?? null) : null;
 }
 
 /** CDP `Fetch.RequestPattern` glob (`*`, `?`, `\` escapes) that pre-filters requests for a mock. */

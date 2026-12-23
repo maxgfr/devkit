@@ -3,6 +3,7 @@
 import { childPath } from "../json-viewer";
 import { type DiffLine, diffLines } from "../utils/diff";
 import { sortKeys } from "../utils/json";
+import { jsonText } from "../utils/json-exact";
 
 export type JsonChangeKind = "added" | "removed" | "changed" | "type";
 
@@ -180,6 +181,6 @@ export function diffJson(a: unknown, b: unknown, opts: { matchById?: boolean; ma
 
 /** Both values pretty-printed with sorted keys, then diffed line by line. */
 export function diffJsonLines(a: unknown, b: unknown): DiffLine[] {
-  const text = (v: unknown) => JSON.stringify(sortKeys(v), null, 2) ?? "undefined";
+  const text = (v: unknown) => jsonText(sortKeys(v), 2) ?? "undefined";
   return diffLines(text(a), text(b));
 }
