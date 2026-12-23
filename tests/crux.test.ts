@@ -159,7 +159,8 @@ describe("CrUX requests", () => {
       "http://intranet/",
     ])
       expect(cruxIneligible(u), u).toMatch(/public sites/);
-    for (const u of ["https://wiki.corp/x", "http://nas.lan/", "http://169.254.169.254/"]) expect(cruxIneligible(u), u).toMatch(/public sites/);
+    for (const u of ["https://wiki.corp/x", "http://nas.lan/", "http://169.254.169.254/"])
+      expect(cruxIneligible(u), u).toMatch(/public sites/);
     expect(cruxIneligible("chrome://extensions/")).toMatch(/web pages only/);
     expect(cruxIneligible("not a url")).toBe("No page open.");
     expect(cruxIneligible("https://www.ex.com/page")).toBeNull();
