@@ -11,7 +11,7 @@ Cursor, Copilot…) can act on, with what is wrong, where (selector, JSON path, 
 name), the exact fix and how to check it. Overview copies **one fix list for the whole page**. Secrets
 stay masked and cookie values are left out.
 
-[Chrome Web Store](https://chromewebstore.google.com/detail/devkit/jbiemmlhdehncfkapmhlnkcimpfihnba) · Site: <https://maxgfr.github.io/devkit/> (sources in `site/`, deployed by `.github/workflows/pages.yml`) · [Privacy policy](https://maxgfr.github.io/devkit/privacy.html).
+[Chrome Web Store](https://chromewebstore.google.com/detail/devkit/jbiemmlhdehncfkapmhlnkcimpfihnba) · Site: <https://devkit.maxgfr.fr/> (sources in `site/`, deployed by `.github/workflows/pages.yml`) · [Privacy policy](https://devkit.maxgfr.fr/privacy.html).
 
 ## Install
 

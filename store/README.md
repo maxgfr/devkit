@@ -7,7 +7,7 @@ Listing: https://chromewebstore.google.com/detail/devkit/jbiemmlhdehncfkapmhlnkc
 - `screenshots/`: five 1280×800 screenshots, in upload order.
 - `promo-small-440x280.png`: small promo tile.
 - `icon-128.png`: store icon (same as the extension's).
-- Privacy policy: https://maxgfr.github.io/devkit/privacy.html
+- Privacy policy: https://devkit.maxgfr.fr/privacy.html
 
 Regenerate the images with `pnpm store-assets` after updating the screenshots in `site/img/` (`pnpm build && pnpm site-shots` recaptures them from the real extension). The store API only takes the zip: upload these images by hand in the developer dashboard.
 
@@ -127,7 +127,7 @@ devkit is a toolbox for web developers to inspect, debug and test the web page o
 
 **Data usage**: tick **Website content** (selected diff lines and file paths, page text, metadata and errors, a data document open in the viewer, a request captured in the DevTools panel, or headers the user pastes, are sent to the AI provider the user configured, only when they run an AI action, with keys and tokens masked), **User activity** (the bug report's recorded steps, clicks and keys pressed in the page, stay on the device unless the user sends the report to their AI provider) and **Authentication information** (the user's own AI provider key, stored encrypted on the device and sent only to that provider). Then certify the three statements: data is not sold, not used for unrelated purposes, not used for creditworthiness.
 
-**Privacy policy URL**: https://maxgfr.github.io/devkit/privacy.html
+**Privacy policy URL**: https://devkit.maxgfr.fr/privacy.html
 
 ## 4. Automatic store releases
 
