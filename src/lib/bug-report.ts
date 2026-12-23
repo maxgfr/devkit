@@ -443,22 +443,24 @@ export interface BuiltReport {
 }
 
 /** The report as Markdown for a coding agent, with secrets masked. */
-export function buildReport(d: ReportData, parts: ReportPart[]): BuiltReport {
+export function buildReport(raw: ReportData, parts: ReportPart[]): BuiltReport {
+  const { value: d, redactor } = redactStrings(raw);
+  // The excerpt is compared with the length of the whole text: count the characters the masking took.
+  if (d.text && raw.text) d.text.total += d.text.text.length - raw.text.text.length;
   const all = reportSections(d);
-  const corpus = all.map((s) => s.markdown).join("\n");
-  const redactor = createRedactor(corpus);
+  const rawSections = new Map(reportSections(raw).map((s) => [s.part, s.markdown]));
   const sizes: BuiltReport["sizes"] = {};
   const chosen: string[] = [];
-  const raw: string[] = [];
+  const before: string[] = [];
   for (const s of all) {
     const text = redactor.redact(s.markdown);
     sizes[s.part] = text.length;
     if (s.part === "description" || parts.includes(s.part)) {
       chosen.push(text);
-      raw.push(s.markdown);
+      before.push(rawSections.get(s.part) ?? "");
     }
   }
-  const redacted = redactor.countIn(raw.join("\n"));
+  const redacted = redactor.countIn(before.join("\n"));
   const footer: string[] = [];
   if (d.screenshot) footer.push("A screenshot of the viewport is attached.");
   if (d.element?.image && parts.includes("element")) footer.push("A screenshot of the picked element is attached.");
@@ -471,8 +473,12 @@ export function buildReport(d: ReportData, parts: ReportPart[]): BuiltReport {
   return { markdown, sizes, redacted, redact: redactor.redact };
 }
 
-/** The same data as JSON, for tools and issue trackers. Strings go through the same redaction. */
-export function buildReportJson(d: ReportData, parts: ReportPart[], redact: (s: string) => string): string {
+/**
+ * The same data as JSON, for tools and issue trackers. It holds strings the Markdown shortens or leaves out
+ * (whole messages, stacks and URLs), so its secrets are looked for in the data, then with the Markdown's `redact`.
+ */
+export function buildReportJson(raw: ReportData, parts: ReportPart[], redact: (s: string) => string): string {
+  const d = redactStrings(raw).value;
   const has = (p: ReportPart) => parts.includes(p);
   const t = d.requests ? triageRequests(d.requests, d.slowMs) : null;
   const data = {

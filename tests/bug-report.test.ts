@@ -327,6 +327,28 @@ describe("report", () => {
     expect(JSON.stringify(json)).not.toContain(FAKE_KEY);
   });
 
+  it("masks a secret the Markdown cuts or leaves out, in the Markdown and in the JSON", () => {
+    const filler = "a ".repeat(195);
+    const long: ReportData = {
+      ...data,
+      title: `Cart ${FAKE_KEY}`,
+      errors: {
+        installed: true,
+        errors: [
+          // On the second line, which only the JSON holds, and across the 400-character cut of the Markdown.
+          { kind: "error", message: `Payment failed\nkey=${FAKE_KEY}`, count: 1, time: 1 },
+          { kind: "error", message: `${filler}${FAKE_KEY}`, count: 1, time: 2 },
+        ],
+      },
+    };
+    const { markdown, redact } = buildReport(long, ["errors"]);
+    const json = buildReportJson(long, ["errors"], redact);
+    expect(markdown).toContain("Payment failed");
+    // The first characters are enough to tell a real key from a masked one ("sk_l…4As").
+    expect(markdown).not.toContain(FAKE_KEY.slice(0, 9));
+    expect(json).not.toContain(FAKE_KEY.slice(0, 9));
+  });
+
   it("names the download after the host and the time", () => {
     expect(reportFileName("https://shop.example:8080/x", Date.UTC(2026, 10, 7, 10, 12, 3), "md")).toBe(
       "bug-report-shop.example-8080-2026-11-07T10-12-03.md",
