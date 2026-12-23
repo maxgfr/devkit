@@ -40,7 +40,13 @@ export async function startRecording(tab: { id?: number; url?: string }, recordV
     lastUrl: tab.url,
     steps: tab.url ? [{ kind: "open", url: tab.url, time: now }] : [],
   };
-  await tellBackground({ op: "set", tabId, state });
+  try {
+    await tellBackground({ op: "set", tabId, state });
+  } catch (e) {
+    // Nothing will keep the steps: do not leave the page recording.
+    await runInTab(tabId, stopInPage).catch(() => undefined);
+    throw e;
+  }
   return state;
 }
 
@@ -66,6 +72,7 @@ type RecorderOp = { op: "set"; tabId: number; state: RecorderState } | { op: "st
 
 async function tellBackground(op: RecorderOp): Promise<void> {
   const ok = await browser.runtime.sendMessage({ type: "devkit:recorder", ...op });
+  if (ok === false) throw new Error("devkit could not save the recording: the browser refused the write. Try again.");
   if (ok !== true) throw new Error("devkit's background did not answer. Reload the extension and try again.");
 }
 
@@ -97,9 +104,10 @@ export function registerRecorder(): void {
     const fromDevkit = sender.url?.startsWith(browser.runtime.getURL("/")) ?? false;
     if (message?.type === "devkit:recorder" && typeof message.tabId === "number" && fromDevkit) {
       const op = message as RecorderOp;
-      updateRecorder(op.tabId, (s) => applyRecorderOp(s, op))
-        .catch(() => undefined)
-        .then(() => sendResponse(true));
+      updateRecorder(op.tabId, (s) => applyRecorderOp(s, op)).then(
+        () => sendResponse(true),
+        () => sendResponse(false),
+      );
       return true;
     }
     const tabId = sender.tab?.id;

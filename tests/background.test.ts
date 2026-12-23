@@ -1,0 +1,76 @@
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+
+// The service worker's listeners run against a stand-in for the whole extension API: every call resolves to
+// undefined and is written down, every event keeps its listeners, and storage is a map.
+const fake = vi.hoisted(() => {
+  type Fn = (...args: unknown[]) => unknown;
+  const calls: { path: string; args: unknown[] }[] = [];
+  const listeners = new Map<string, Fn[]>();
+  const stored: Record<string, Record<string, unknown>> = { local: {}, session: {} };
+  const overrides = new Map<string, Fn>();
+  for (const area of ["local", "session"]) {
+    overrides.set(`storage.${area}.get`, async (key) => {
+      const keys = typeof key === "string" ? [key] : Array.isArray(key) ? (key as string[]) : Object.keys(stored[area]!);
+      return Object.fromEntries(keys.filter((k) => k in stored[area]!).map((k) => [k, stored[area]![k]]));
+    });
+    overrides.set(`storage.${area}.set`, async (values) => {
+      Object.assign(stored[area]!, values);
+    });
+  }
+  overrides.set("runtime.getURL", (path) => `chrome-extension://devkit${path}`);
+  overrides.set("scripting.getRegisteredContentScripts", async () => []);
+  const node = (path: string): unknown =>
+    new Proxy(() => undefined, {
+      get: (_t, key) => {
+        if (typeof key !== "string" || key === "then") return undefined;
+        const full = path ? `${path}.${key}` : key;
+        if (key === "addListener") return (fn: Fn) => listeners.set(path, [...(listeners.get(path) ?? []), fn]);
+        if (full === "runtime.id") return "devkit";
+        return node(full);
+      },
+      apply: (_t, _self, args) => {
+        calls.push({ path, args });
+        const override = overrides.get(path);
+        return override ? override(...args) : Promise.resolve(undefined);
+      },
+    });
+  return { browser: node("") as never, calls, listeners, stored, overrides };
+});
+vi.mock("wxt/browser", () => ({ browser: fake.browser }));
+
+const fire = (event: string, ...args: unknown[]) => (fake.listeners.get(event) ?? []).map((fn) => fn(...args));
+const settle = () => new Promise((r) => setTimeout(r, 20));
+/** Sends a runtime message and resolves with the first answer, or undefined when no listener answers. */
+const send = (message: unknown, sender: unknown) =>
+  new Promise((resolve) => {
+    const kept = fire("runtime.onMessage", message, sender, resolve);
+    if (!kept.includes(true)) setTimeout(() => resolve(undefined), 20);
+  });
+
+beforeAll(async () => {
+  vi.stubGlobal("browser", fake.browser);
+  const { default: background } = await import("../src/entrypoints/background");
+  background.main();
+});
+
+beforeEach(() => {
+  fake.calls.length = 0;
+});
+
+const PANEL = { id: "devkit", url: "chrome-extension://devkit/sidepanel.html" };
+
+describe("steps recorder", () => {
+  it("tells the side panel when the recording could not be saved", async () => {
+    const op = { type: "devkit:recorder", op: "set", tabId: 5, state: { tabId: 5, recording: true, steps: [] } };
+    expect(await send(op, PANEL)).toBe(true);
+    const set = fake.overrides.get("storage.session.set")!;
+    fake.overrides.set("storage.session.set", async () => {
+      throw new Error("QUOTA_BYTES quota exceeded");
+    });
+    try {
+      expect(await send({ ...op, state: { ...op.state } }, PANEL)).toBe(false);
+    } finally {
+      fake.overrides.set("storage.session.set", set);
+    }
+  });
+});
