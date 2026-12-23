@@ -53,6 +53,31 @@ describe("security headers", () => {
     expect(r.score).toBeLessThan(60);
   });
 
+  it("reads the policy the way the browser applies it", () => {
+    const check = (headers: Record<string, string>, id: string) =>
+      securityReport(headers, "https://example.com/").checks.find((c) => c.id === id)!;
+    const csp = (value: string) => check({ "content-security-policy": value }, "csp");
+    // default-src is what scripts follow when there is no script-src.
+    expect(csp("default-src 'self' 'unsafe-inline' 'unsafe-eval'; object-src 'none'; frame-ancestors 'none'")).toMatchObject({
+      level: "warn",
+      detail: "Weak: 'unsafe-inline' scripts, 'unsafe-eval'",
+    });
+    // A nonce turns 'unsafe-inline' off; an unsafe style is not an unsafe script.
+    expect(
+      csp("script-src 'nonce-a' 'unsafe-inline'; style-src 'unsafe-inline'; object-src 'none'; frame-ancestors 'none'").level,
+    ).toBe("good");
+    // Two policies: both apply.
+    expect(csp("default-src *; frame-ancestors 'none', script-src 'self'; object-src 'none'").level).toBe("good");
+
+    const framed = (headers: Record<string, string>) => check(headers, "framing").level;
+    expect(framed({ "content-security-policy": "frame-ancestors *" })).toBe("bad");
+    // X-Frame-Options is ignored next to frame-ancestors, and ALLOW-FROM everywhere.
+    expect(framed({ "content-security-policy": "frame-ancestors *", "x-frame-options": "DENY" })).toBe("bad");
+    expect(framed({ "x-frame-options": "ALLOW-FROM https://a.example" })).toBe("bad");
+    expect(framed({ "content-security-policy": "frame-ancestors 'self'" })).toBe("good");
+    expect(framed({ "x-frame-options": "SAMEORIGIN" })).toBe("good");
+  });
+
   it("marks plain http as bad", () => {
     expect(securityReport({}, "http://example.com/").checks[0]).toMatchObject({ id: "https", level: "bad" });
   });

@@ -1,3 +1,5 @@
+import { type CspPolicy, parseCsp } from "./security/csp";
+
 export type Level = "good" | "warn" | "bad" | "info";
 
 export interface Check {
@@ -29,6 +31,44 @@ export async function fetchHeaders(url: string, init: RequestInit = {}): Promise
 
 const lower = (headers: Record<string, string>) => Object.fromEntries(Object.entries(headers).map(([k, v]) => [k.toLowerCase(), v]));
 
+/** What the policy leaves open. With several policies the browser applies all of them: an issue counts when each has it. */
+function cspIssues(policies: CspPolicy[]): string[] {
+  const values = (p: CspPolicy, ...names: string[]) => {
+    for (const name of names) {
+      const found = p.directives.find((d) => d.name === name);
+      if (found) return found.values.map((v) => v.toLowerCase());
+    }
+    return null;
+  };
+  const every = (test: (p: CspPolicy) => boolean) => policies.length > 0 && policies.every(test);
+  // Scripts follow default-src when there is no script-src.
+  const script = (p: CspPolicy) => values(p, "script-src", "default-src") ?? [];
+  // With these, browsers ignore 'unsafe-inline'.
+  const NONCED = /^'(nonce-|sha(256|384|512)-|strict-dynamic')/;
+  const issues: string[] = [];
+  if (every((p) => script(p).includes("'unsafe-inline'") && !script(p).some((v) => NONCED.test(v)))) issues.push("'unsafe-inline' scripts");
+  if (every((p) => script(p).includes("'unsafe-eval'"))) issues.push("'unsafe-eval'");
+  if (every((p) => !values(p, "script-src", "default-src"))) issues.push("no default-src or script-src");
+  if (every((p) => script(p).includes("*") || Boolean(values(p, "default-src")?.includes("*")))) issues.push("wildcard source");
+  if (every((p) => !values(p, "object-src", "default-src")?.includes("'none'"))) issues.push("object-src not 'none'");
+  if (every((p) => !values(p, "frame-ancestors"))) issues.push("no frame-ancestors");
+  return issues;
+}
+
+/** Who may frame the page. Browsers ignore X-Frame-Options when the policy has frame-ancestors, and any value but these two. */
+function framing(policies: CspPolicy[], xfo: string | undefined): [Level, string] {
+  const ancestors = policies.flatMap((p) => p.directives.filter((d) => d.name === "frame-ancestors"));
+  if (ancestors.length) {
+    const open = ancestors.every((d) => d.values.some((v) => /^(\*|https?:(\/\/\*)?)$/i.test(v)));
+    const text = `CSP frame-ancestors ${ancestors.map((d) => d.values.join(" ")).join(", ")}`;
+    return open ? ["bad", `${text}: the page can be framed by any site`] : ["good", text];
+  }
+  if (!xfo) return ["bad", "Missing: the page can be framed by any site"];
+  const known = xfo.split(",").every((v) => /^(deny|sameorigin)$/i.test(v.trim()));
+  if (known) return ["good", `X-Frame-Options: ${xfo}`];
+  return ["bad", `X-Frame-Options: ${xfo}: browsers ignore this value, any site can frame the page`];
+}
+
 /** Security checks over response headers, in the spirit of securityheaders.com. */
 export function securityReport(raw: Record<string, string>, url: string): { checks: Check[]; grade: string; score: number } {
   const h = lower(raw);
@@ -56,6 +96,7 @@ export function securityReport(raw: Record<string, string>, url: string): { chec
   }
 
   const csp = h["content-security-policy"];
+  const policies = parseCsp(csp ?? "");
   const cspRo = h["content-security-policy-report-only"];
   if (!csp)
     add(
@@ -65,25 +106,11 @@ export function securityReport(raw: Record<string, string>, url: string): { chec
       cspRo ? "Report-only: nothing is enforced" : "Missing: no protection against injected scripts",
     );
   else {
-    const issues: string[] = [];
-    if (/script-src[^;]*'unsafe-inline'/.test(csp) && !/script-src[^;]*('nonce-|'sha(256|384|512)-|'strict-dynamic')/.test(csp))
-      issues.push("'unsafe-inline' scripts");
-    if (/script-src[^;]*'unsafe-eval'/.test(csp)) issues.push("'unsafe-eval'");
-    if (!/default-src|script-src/.test(csp)) issues.push("no default-src or script-src");
-    if (/(default|script)-src[^;]*(\s|^)\*(\s|;|$)/.test(csp)) issues.push("wildcard source");
-    if (!/object-src\s+'none'/.test(csp) && !/default-src\s+'none'/.test(csp)) issues.push("object-src not 'none'");
-    if (!/frame-ancestors/.test(csp)) issues.push("no frame-ancestors");
+    const issues = cspIssues(policies);
     add("csp", "Content-Security-Policy", issues.length ? "warn" : "good", issues.length ? `Weak: ${issues.join(", ")}` : "Enforced");
   }
 
-  const xfo = h["x-frame-options"];
-  const frameAncestors = csp && /frame-ancestors/.test(csp);
-  add(
-    "framing",
-    "Clickjacking (X-Frame-Options / frame-ancestors)",
-    xfo || frameAncestors ? "good" : "bad",
-    xfo ? `X-Frame-Options: ${xfo}` : frameAncestors ? "CSP frame-ancestors" : "Missing: the page can be framed by any site",
-  );
+  add("framing", "Clickjacking (X-Frame-Options / frame-ancestors)", ...framing(policies, h["x-frame-options"]));
 
   const xcto = h["x-content-type-options"];
   add("nosniff", "X-Content-Type-Options", xcto?.toLowerCase() === "nosniff" ? "good" : "warn", xcto ? xcto : "Missing: set it to nosniff");
