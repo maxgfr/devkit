@@ -1,6 +1,8 @@
-import { describe, expect, it } from "vitest";
-import { type NetRule, newRule, ruleProblem, toDnrRules } from "../src/lib/dnr";
-import { type EnvGroup, matchEnv, normalizeOrigin, switchUrl } from "../src/lib/envs";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { fakeBrowser } from "wxt/testing/fake-browser";
+import { restoreBackup } from "../src/lib/backup";
+import { loadRules, type NetRule, newRule, readRules, ruleProblem, saveRules, toDnrRules } from "../src/lib/dnr";
+import { type EnvGroup, loadEnvs, matchEnv, normalizeOrigin, switchUrl } from "../src/lib/envs";
 import { toCurl, toFetch, toHttpie, toPython } from "../src/lib/har";
 
 describe("DNR rules", () => {
@@ -87,5 +89,40 @@ describe("request exporters", () => {
   it("writes fetch and HTTPie", () => {
     expect(toFetch(req)).toContain('"method": "POST"');
     expect(toHttpie(req)).toMatch(/^printf %s .* \| http POST/);
+  });
+});
+
+describe("saving and restoring rules", () => {
+  let refuse: boolean;
+  beforeEach(() => {
+    fakeBrowser.reset();
+    refuse = false;
+    vi.spyOn(fakeBrowser.declarativeNetRequest, "getDynamicRules").mockResolvedValue([] as never);
+    vi.spyOn(fakeBrowser.declarativeNetRequest, "updateDynamicRules").mockImplementation((async () => {
+      if (refuse) throw new Error("Rule with id 1 has an invalid urlFilter");
+    }) as never);
+  });
+  const rule = { ...newRule("block"), match: "||ads.example" };
+
+  it("does not keep rules that Chrome refuses", async () => {
+    await saveRules([rule]);
+    refuse = true;
+    await expect(saveRules([rule, { ...rule, match: "||" }])).rejects.toThrow(/invalid urlFilter/);
+    expect(await loadRules()).toEqual([rule]);
+  });
+
+  it("reads the rules of a file field by field, and refuses what is no rule", () => {
+    expect(readRules([{ kind: "cors", match: "||a.b", enabled: "yes" }])).toMatchObject([{ kind: "cors", match: "||a.b", enabled: true, origin: "*" }]);
+    for (const bad of [{}, [{ match: "x" }], [null], "text"]) expect(readRules(bad)).toBeNull();
+  });
+
+  it("changes nothing when the backup is wrong, and says so", async () => {
+    await saveRules([rule]);
+    for (const text of ["{}", "null", '{"netRules":[{"kind":"nope"}]}', '{"netRules":[],"envGroups":{"a":1}}'])
+      await expect(restoreBackup(text), text).rejects.toThrow();
+    expect(await loadRules()).toEqual([rule]);
+    const envs = [{ id: "g", name: "Shop", envs: [{ label: "prod", origin: "https://shop.example", color: "#f00", danger: true }] }];
+    expect(await restoreBackup(JSON.stringify({ version: 1, envGroups: envs }))).toEqual({ rules: null, envs: 1 });
+    expect(await loadEnvs()).toEqual(envs);
   });
 });

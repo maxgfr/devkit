@@ -43,9 +43,25 @@ export function switchUrl(url: string, target: Env): string {
   return normalizeOrigin(target.origin) + u.pathname + u.search + u.hash;
 }
 
+/** The environment groups a value holds (a file, the storage); null when it is no list of groups. */
+export function readEnvs(value: unknown): EnvGroup[] | null {
+  if (!Array.isArray(value)) return null;
+  const text = (v: unknown) => (typeof v === "string" ? v : "");
+  const groups: EnvGroup[] = [];
+  for (const g of value as Partial<EnvGroup>[]) {
+    if (!Array.isArray(g?.envs) || g.envs.some((e) => typeof e?.origin !== "string")) return null;
+    groups.push({
+      id: text(g.id) || crypto.randomUUID(),
+      name: text(g.name),
+      envs: g.envs.map((e) => ({ label: text(e.label), origin: e.origin, color: text(e.color), danger: e.danger === true })),
+    });
+  }
+  return groups;
+}
+
 export async function loadEnvs(): Promise<EnvGroup[]> {
   const { [ENVS_KEY]: groups } = await browser.storage.local.get(ENVS_KEY);
-  return (groups as EnvGroup[] | undefined) ?? [];
+  return readEnvs(groups) ?? [];
 }
 
 export async function saveEnvs(groups: EnvGroup[]): Promise<void> {

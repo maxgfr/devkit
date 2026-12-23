@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { browser } from "wxt/browser";
-import { loadRules, type NetRule, newRule, type RuleKind, ruleProblem, saveRules } from "../../lib/dnr";
+import { loadRules, type NetRule, newRule, readRules, type RuleKind, ruleProblem, saveRules } from "../../lib/dnr";
 import { type Env, type EnvGroup, ENVS_KEY, matchEnv, normalizeOrigin, switchUrl } from "../../lib/envs";
 import { ALL_SITES, ensurePermission } from "../../lib/permissions";
 import { Button, download, Empty, Notice, Section, useToast } from "../components";
@@ -54,11 +54,12 @@ export function Rules() {
                 const f = input.files?.[0];
                 if (!f) return;
                 try {
-                  const imported = (JSON.parse(await f.text()) as NetRule[]).map((r) => ({ ...r, id: crypto.randomUUID() }));
-                  setRules([...rules, ...imported]);
+                  const imported = readRules(JSON.parse(await f.text()));
+                  if (!imported) throw new Error("this file is not a list of devkit rules");
+                  setRules([...rules, ...imported.map((r) => ({ ...r, id: crypto.randomUUID() }))]);
                   setDirty(true);
                 } catch (e) {
-                  toast(`Import failed: ${e}`, true);
+                  toast(`Import failed: ${e instanceof Error ? e.message : e}`, true);
                 }
               };
               input.click();

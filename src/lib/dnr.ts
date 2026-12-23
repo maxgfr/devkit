@@ -138,16 +138,34 @@ export function ruleProblem(rule: NetRule): string | null {
 
 export const RULES_KEY = "netRules";
 
-export async function loadRules(): Promise<NetRule[]> {
-  const { [RULES_KEY]: rules } = await browser.storage.local.get(RULES_KEY);
-  return (rules as NetRule[] | undefined) ?? [];
+/** The rules a value holds (a file, the storage), every field with its type; null when it is no list of rules. */
+export function readRules(value: unknown): NetRule[] | null {
+  if (!Array.isArray(value)) return null;
+  const rules: NetRule[] = [];
+  for (const item of value as Record<string, unknown>[]) {
+    const kind = item?.kind;
+    if (kind !== "header" && kind !== "redirect" && kind !== "block" && kind !== "cors") return null;
+    const rule = newRule(kind) as unknown as Record<string, unknown>;
+    for (const key of Object.keys(rule)) if (typeof item[key] === typeof rule[key]) rule[key] = item[key];
+    if (kind === "header") {
+      if (rule.target !== "request" && rule.target !== "response") return null;
+      if (rule.operation !== "set" && rule.operation !== "append" && rule.operation !== "remove") return null;
+    }
+    rules.push(rule as unknown as NetRule);
+  }
+  return rules;
 }
 
-/** Saves the rules and replaces every dynamic rule in Chrome with them. */
+export async function loadRules(): Promise<NetRule[]> {
+  const { [RULES_KEY]: rules } = await browser.storage.local.get(RULES_KEY);
+  return readRules(rules) ?? [];
+}
+
+/** Replaces every dynamic rule in Chrome with these, then saves them: rules Chrome refuses are not kept as if they applied. */
 export async function saveRules(rules: NetRule[]): Promise<void> {
-  await browser.storage.local.set({ [RULES_KEY]: rules });
   const existing = await browser.declarativeNetRequest.getDynamicRules();
   await browser.declarativeNetRequest.updateDynamicRules({ removeRuleIds: existing.map((r) => r.id), addRules: toDnrRules(rules) });
+  await browser.storage.local.set({ [RULES_KEY]: rules });
 }
 
 export function newRule(kind: RuleKind): NetRule {

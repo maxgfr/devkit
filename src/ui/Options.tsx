@@ -1,7 +1,7 @@
 import { lazy, Suspense } from "react";
 import { browser } from "wxt/browser";
-import { ENVS_KEY } from "../lib/envs";
-import { loadRules, RULES_KEY, saveRules } from "../lib/dnr";
+import { plural } from "../lib/agent-md";
+import { backupText, restoreBackup } from "../lib/backup";
 import { DATA_VIEWER_AUTO_KEY } from "../lib/data-viewer-settings";
 import { ALL_SITES } from "../lib/permissions";
 import { Button, download, Notice, Section, ToastProvider, useToast } from "./components";
@@ -223,8 +223,7 @@ function Backup() {
       <div className="row">
         <Button
           onClick={async () => {
-            const data = await browser.storage.local.get([RULES_KEY, ENVS_KEY]);
-            download("devkit-backup.json", JSON.stringify({ version: 1, ...data }, null, 2));
+            download("devkit-backup.json", await backupText());
           }}
         >
           Export
@@ -238,12 +237,11 @@ function Backup() {
               const f = input.files?.[0];
               if (!f) return;
               try {
-                const data = JSON.parse(await f.text());
-                if (data[ENVS_KEY]) await browser.storage.local.set({ [ENVS_KEY]: data[ENVS_KEY] });
-                if (data[RULES_KEY]) await saveRules(data[RULES_KEY]);
-                toast(`Restored ${(await loadRules()).length} rules and ${(data[ENVS_KEY] ?? []).length} env groups.`);
+                const { rules, envs } = await restoreBackup(await f.text());
+                const parts = [rules === null ? "" : plural(rules, "rule"), envs === null ? "" : plural(envs, "env group")];
+                toast(`Restored ${parts.filter(Boolean).join(" and ")}.`);
               } catch (e) {
-                toast(`Import failed: ${e}`, true);
+                toast(`Import failed: ${e instanceof Error ? e.message : e}`, true);
               }
             };
             input.click();
