@@ -70,7 +70,7 @@
           </ul>
           Keys, tokens, credentials and cookie values are masked before anything is sent; data documents, JWTs and headers have personal data
           (e-mails, phone numbers, card numbers, IBANs) masked too, and a JWT's signature is never sent. The drawer is an extension frame: the page
-          it sits in cannot read it, your key or the answers. That provider's privacy policy applies to what it receives. Nothing goes to devkit,
+          it sits in cannot read it, your key or the answers. A screenshot is sent as it is. That provider's privacy policy applies to what it receives. Nothing goes to devkit,
           which has no server.
         </li>
         <li>
@@ -90,7 +90,7 @@
         </li>
         <li>
           <strong>Field data (CrUX).</strong> Only when you have saved a Chrome UX Report API key in Options and open the Performance panel, devkit
-          sends the current page's URL (or its origin, when you pick it) and your key to Google's Chrome UX Report API to read real-user Web
+          sends the current page's URL without its query (or its origin, when you pick it) and your key to Google's Chrome UX Report API to read real-user Web
           Vitals. Local and private addresses are never sent. Answers stay in Chrome's session storage for a day. Google's privacy policy applies
           to what it receives.
         </li>

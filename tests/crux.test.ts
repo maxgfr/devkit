@@ -113,7 +113,7 @@ const memoryCache = (): CruxCache & { map: Map<string, unknown> } => {
 
 describe("CrUX requests", () => {
   it("asks for the URL without its fragment, or for the origin", () => {
-    expect(cruxTarget("https://ex.com/shop?a=1#top", "url")).toBe("https://ex.com/shop?a=1");
+    expect(cruxTarget("https://ex.com/shop?token=abc#top", "url")).toBe("https://ex.com/shop");
     expect(cruxTarget("https://ex.com/shop?a=1#top", "origin")).toBe("https://ex.com");
   });
 
@@ -159,6 +159,7 @@ describe("CrUX requests", () => {
       "http://intranet/",
     ])
       expect(cruxIneligible(u), u).toMatch(/public sites/);
+    for (const u of ["https://wiki.corp/x", "http://nas.lan/", "http://169.254.169.254/"]) expect(cruxIneligible(u), u).toMatch(/public sites/);
     expect(cruxIneligible("chrome://extensions/")).toMatch(/web pages only/);
     expect(cruxIneligible("not a url")).toBe("No page open.");
     expect(cruxIneligible("https://www.ex.com/page")).toBeNull();

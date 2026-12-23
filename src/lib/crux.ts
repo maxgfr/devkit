@@ -31,7 +31,7 @@ export const SCOPE_TEXT: Record<CruxScope, string> = { url: "This URL", origin: 
 export const FORM_FACTOR_TEXT: Record<CruxFormFactor, string> = { PHONE: "Phone", DESKTOP: "Desktop", ALL: "All devices" };
 
 const LOCAL_HOST =
-  /^(localhost|.*\.localhost|.*\.local|.*\.internal|.*\.test|.*\.example|.*\.invalid|\[.*\]|127\.\d+\.\d+\.\d+|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+|0\.0\.0\.0)$/i;
+  /^(localhost|.*\.localhost|.*\.local|.*\.(?:internal|lan|corp|home|intranet|private)|.*\.home\.arpa|169\.254\.\d+\.\d+|.*\.test|.*\.example|.*\.invalid|\[.*\]|127\.\d+\.\d+\.\d+|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+|0\.0\.0\.0)$/i;
 
 /**
  * Why CrUX cannot have data for `pageUrl`, or null when it may. CrUX only covers public http(s) pages, so a local or
@@ -51,11 +51,17 @@ export function cruxIneligible(pageUrl: string): string | null {
   return null;
 }
 
-/** What CrUX is asked about: the page without its fragment (CrUX drops the query too, but keeps it in the key), or its origin. */
+/**
+ * What CrUX is asked about: the page without its fragment and query, or its origin. CrUX groups pages that way
+ * itself, and a query can hold a token or an e-mail address that Google has no need to see.
+ */
 export function cruxTarget(pageUrl: string, scope: CruxScope): string {
   const u = new URL(pageUrl);
   if (scope === "origin") return u.origin;
   u.hash = "";
+  u.search = "";
+  u.username = "";
+  u.password = "";
   return u.href;
 }
 
