@@ -73,6 +73,9 @@ describe("time", () => {
     expect(parseTime("1700000000000")!.unix).toBe(1700000000);
     expect(parseTime("2026-01-01T00:00:00Z")!.unix).toBe(1767225600);
     expect(parseTime("not a date")).toBeNull();
+    // Typing one digit too many must not break the panel, which reads the text on every key.
+    expect(parseTime("9".repeat(30))).toBeNull();
+    expect(parseTime("99999999999999.9")).not.toBeNull();
   });
 });
 

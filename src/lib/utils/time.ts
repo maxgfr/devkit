@@ -22,7 +22,8 @@ export function parseTime(input: string, now = Date.now()): TimeView | null {
   } else {
     ms = Date.parse(t);
   }
-  if (!Number.isFinite(ms)) return null;
+  // Past 100 million days from 1970 a Date holds nothing, and toISOString throws.
+  if (!(Math.abs(ms) <= 8.64e15)) return null;
   const d = new Date(ms);
   return {
     ms,
