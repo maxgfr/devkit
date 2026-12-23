@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { type NetRule, newRule, ruleProblem, toDnrRules } from "../src/lib/dnr";
 import { type EnvGroup, matchEnv, normalizeOrigin, switchUrl } from "../src/lib/envs";
-import { toCurl, toFetch, toHttpie } from "../src/lib/har";
+import { toCurl, toFetch, toHttpie, toPython } from "../src/lib/har";
 
 describe("DNR rules", () => {
   it("builds header, redirect, block and CORS rules in order, skipping disabled ones", () => {
@@ -65,6 +65,17 @@ describe("request exporters", () => {
     expect(c).toContain("--compressed");
     expect(c).not.toContain(":authority");
     expect(c).not.toContain("-X POST");
+  });
+  it("sends the same URL, method, empty headers and bytes as the request it copies", () => {
+    const get = { method: "GET", url: "https://api.ex.com/items?ids[]=1&f={a,b}", headers: [{ name: "x-empty", value: "" }] };
+    expect(toCurl(get)).toBe("curl 'https://api.ex.com/items?ids\\[\\]=1&f=\\{a,b\\}' \\\n  -H 'x-empty;'");
+    expect(toHttpie(get)).toContain("'x-empty;'");
+    expect(toCurl({ ...get, method: "HEAD" })).toMatch(/--head/);
+    expect(toCurl({ ...get, postData: { text: "{}" } })).toMatch(/-X GET/);
+    expect(toCurl({ ...get, method: "POST" })).toMatch(/-X POST/);
+    const post = (text: string) => toPython({ ...get, method: "POST", postData: { text } });
+    expect(post("city=Orléans")).toContain('data="city=Orléans".encode("utf-8"))');
+    expect(post("a=1")).toContain('data="a=1")');
   });
   it("writes fetch and HTTPie", () => {
     expect(toFetch(req)).toContain('"method": "POST"');
