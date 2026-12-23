@@ -22,6 +22,15 @@ describe("encoding", () => {
     expect(htmlUnescape("&lt;a&gt; &#x27;&amp;&#39; &nbsp;")).toBe("<a> '&' \u00a0");
     expect(decodeWith("unicode", encodeWith("unicode", "é😀"))).toBe("é😀");
   });
+  it("reads hex as people write it, and says when it is not hex", () => {
+    for (const hex of ["0x48 0x65", "48:65", "\\x48\\x65", "0x48, 0x65", "4865"]) expect(decodeWith("hex", hex), hex).toBe("He");
+    // Its letters a to f are not bytes to decode without a word.
+    expect(() => decodeWith("hex", "hello")).toThrow(/not a hex digit/);
+  });
+  it("decodes every named entity and leaves what is no character", () => {
+    expect(htmlUnescape("caf&eacute; &hellip; &frac12;")).toBe("café … ½");
+    expect(htmlUnescape("&#99999999; &nosuchname;")).toBe("&#99999999; &nosuchname;");
+  });
 });
 
 describe("JWT", () => {

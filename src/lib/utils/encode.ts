@@ -21,13 +21,29 @@ export const htmlEscape = (s: string) => s.replace(/[&<>"']/g, (c) => ENTITIES[c
 
 export function htmlUnescape(s: string): string {
   const named: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: "\u00a0" };
-  return s.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, code: string) => {
+  // The browser knows the 2,000 other names. The document it parses holds one entity and is never shown.
+  const other = (entity: string) => new DOMParser().parseFromString(entity, "text/html").body.textContent || entity;
+  return s.replace(/&(#x[0-9a-f]+|#\d+|[a-z][a-z0-9]*);/gi, (m, code: string) => {
     if (code[0] === "#") {
       const n = code[1]?.toLowerCase() === "x" ? Number.parseInt(code.slice(2), 16) : Number(code.slice(1));
-      return Number.isFinite(n) ? String.fromCodePoint(n) : m;
+      return n <= 0x10ffff ? String.fromCodePoint(n) : m;
     }
-    return named[code.toLowerCase()] ?? m;
+    return named[code.toLowerCase()] ?? other(m);
   });
+}
+
+/** Reads bytes written in hex: `48656c`, `48 65 6c`, `48:65:6c`, `0x48, 0x65`, `\x48\x65`. */
+function hexBytes(text: string): Uint8Array<ArrayBuffer> {
+  const tokens = text.split(/[\s,;:_-]+|\\x/i).filter(Boolean);
+  const digits = tokens.map((token) => {
+    const hex = token.replace(/^0x/i, "");
+    const wrong = /[^0-9a-f]/i.exec(hex);
+    if (wrong || !hex) throw new Error(`"${wrong?.[0] ?? token}" is not a hex digit`);
+    if (hex.length === 1 && tokens.length > 1) return `0${hex}`;
+    if (hex.length % 2) throw new Error("Odd number of hex digits");
+    return hex;
+  });
+  return Uint8Array.from(digits.join("").match(/../g) ?? [], (h) => Number.parseInt(h, 16));
 }
 
 export type Codec = "base64" | "base64url" | "url" | "url-component" | "html" | "hex" | "unicode";
@@ -65,11 +81,8 @@ export function decodeWith(codec: Codec, text: string): string {
       return decodeURIComponent(text.replace(/\+/g, " "));
     case "html":
       return htmlUnescape(text);
-    case "hex": {
-      const clean = text.replace(/[^0-9a-f]/gi, "");
-      if (clean.length % 2) throw new Error("Odd number of hex digits");
-      return dec.decode(Uint8Array.from(clean.match(/../g) ?? [], (h) => Number.parseInt(h, 16)));
-    }
+    case "hex":
+      return dec.decode(hexBytes(text));
     case "unicode":
       return text.replace(/\\u\{([0-9a-f]+)\}|\\u([0-9a-f]{4})/gi, (_, a: string, b: string) =>
         String.fromCodePoint(Number.parseInt(a ?? b, 16)),
