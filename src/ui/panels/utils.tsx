@@ -16,7 +16,7 @@ import { runRegex } from "../../lib/utils/regex";
 import { parseTime } from "../../lib/utils/time";
 import { inspectUuid, nanoid, uuidV4, uuidV7 } from "../../lib/utils/uuid";
 import { Button, Checks, Code, CopyButton, download, Empty, ErrorText, JsonTree, KV, Notice, Section, useToast } from "../components";
-import { useStored } from "../hooks";
+import { useStored, useStoredDraft } from "../hooks";
 import { usePage } from "../page";
 
 // The "Ask AI" rows load the AI stack only when a Utils tool is shown.
@@ -382,9 +382,9 @@ export function Time() {
 }
 
 export function Regex() {
-  const [pattern, setPattern] = useStored("util.regex.pattern", "(\\w+)@(\\w+)\\.com");
-  const [flags, setFlags] = useStored("util.regex.flags", "gi");
-  const [text, setText] = useStored("util.regex.text", "alice@example.com, bob@test.com");
+  const [pattern, setPattern] = useStoredDraft("util.regex.pattern", "(\\w+)@(\\w+)\\.com");
+  const [flags, setFlags] = useStoredDraft("util.regex.flags", "gi");
+  const [text, setText] = useStoredDraft("util.regex.text", "alice@example.com, bob@test.com");
   const [replace, setReplace] = useState("");
   const result = useMemo(() => runRegex(pattern, flags, text), [pattern, flags, text]);
   const highlighted = useMemo(() => {

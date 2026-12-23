@@ -171,3 +171,17 @@ export function useStored<T>(key: string, initial: T, area: "local" | "session" 
   );
   return [value, save, ready];
 }
+
+/**
+ * A stored text that reaches the storage only once the page has been drawn with it. For a pattern whose search may
+ * never end: the panel it freezes opens again with the last one that worked.
+ */
+export function useStoredDraft(key: string, initial: string): [string, (value: string) => void] {
+  const [stored, store] = useStored(key, initial);
+  const [draft, setDraft] = useState<string | null>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: written when the draft changes, not when another page does
+  useEffect(() => {
+    if (draft !== null && draft !== stored) store(draft).catch(() => undefined);
+  }, [draft]);
+  return [draft ?? stored, setDraft];
+}

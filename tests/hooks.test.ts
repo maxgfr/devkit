@@ -2,7 +2,7 @@ import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeBrowser } from "wxt/testing/fake-browser";
-import { useStored } from "../src/ui/hooks";
+import { useStored, useStoredDraft } from "../src/ui/hooks";
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -45,5 +45,27 @@ describe("useStored", () => {
     echo("a");
     echo("from elsewhere");
     expect(field.value()).toBe("from elsewhere");
+  });
+});
+
+describe("useStoredDraft", () => {
+  it("stores a pattern only once the page was drawn with it: one that freezes the panel is not kept", async () => {
+    const set = vi.spyOn(fakeBrowser.storage.local, "set").mockResolvedValue(undefined as never);
+    set.mockClear();
+    const storedAtRender: number[] = [];
+    let type: (v: string) => void = () => undefined;
+    const Probe = () => {
+      const [value, setValue] = useStoredDraft("pattern", "a");
+      type = setValue;
+      // Where the regex tester searches: a search without an end would stop here.
+      if (value === "(a+)+$") storedAtRender.push(set.mock.calls.length);
+      return null;
+    };
+    const root = createRoot(document.createElement("div"));
+    await act(async () => root.render(createElement(Probe)));
+    await act(async () => type("(a+)+$"));
+    expect(storedAtRender[0]).toBe(0);
+    expect(set).toHaveBeenCalledWith({ pattern: "(a+)+$" });
+    act(() => root.unmount());
   });
 });
