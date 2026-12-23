@@ -113,28 +113,61 @@ export function useAsync<T>(fn: () => Promise<T>, deps: unknown[], auto = true):
   return { data, error, loading, run, set: setData };
 }
 
-/** A value in chrome.storage.local, shared live across devkit pages. */
-export function useStored<T>(key: string, initial: T): [T, (value: T) => Promise<void>, boolean] {
+const sameValue = (a: unknown, b: unknown) =>
+  a === b || (typeof a === "object" && typeof b === "object" && JSON.stringify(a) === JSON.stringify(b));
+
+/**
+ * A value in the extension's storage, shared live across devkit pages: `local` stays on the disk, `session` is kept
+ * in memory until the browser quits.
+ */
+export function useStored<T>(key: string, initial: T, area: "local" | "session" = "local"): [T, (value: T) => Promise<void>, boolean] {
   const [value, setValue] = useState<T>(initial);
   const [ready, setReady] = useState(false);
+  /** What this page wrote and has not heard back about yet. */
+  const written = useRef<unknown[]>([]);
+  const stored = useRef<unknown>(undefined);
   // biome-ignore lint/correctness/useExhaustiveDependencies: initial is a default only
   useEffect(() => {
-    browser.storage.local.get(key).then((r) => {
-      if (r[key] !== undefined) setValue(r[key] as T);
+    let alive = true;
+    browser.storage[area].get(key).then((r) => {
+      if (!alive) return;
+      // Typed before the storage answered: that is the newer value.
+      if (r[key] !== undefined && !written.current.length) {
+        stored.current = r[key];
+        setValue(r[key] as T);
+      }
       setReady(true);
     });
-    const onChanged = (changes: Record<string, { newValue?: unknown }>, area: string) => {
-      if (area === "local" && key in changes) setValue((changes[key]!.newValue as T) ?? initial);
+    const onChanged = (changes: Record<string, { newValue?: unknown }>, changed: string) => {
+      if (changed !== area || !(key in changes)) return;
+      const next = changes[key]!.newValue;
+      stored.current = next;
+      // The echo of an earlier key press must not put back the text as it was then.
+      const mine = written.current.findIndex((v) => sameValue(v, next));
+      if (mine >= 0) written.current.splice(0, mine + 1);
+      else setValue((next as T) ?? initial);
     };
     browser.storage.onChanged.addListener(onChanged);
-    return () => browser.storage.onChanged.removeListener(onChanged);
-  }, [key]);
+    return () => {
+      alive = false;
+      browser.storage.onChanged.removeListener(onChanged);
+    };
+  }, [key, area]);
   const save = useCallback(
     async (next: T) => {
       setValue(next);
-      await browser.storage.local.set({ [key]: next });
+      // Chrome says nothing when the value is the one it has.
+      const before = written.current.length ? written.current.at(-1) : stored.current;
+      if (sameValue(before, next)) return;
+      written.current.push(next);
+      try {
+        await browser.storage[area].set({ [key]: next });
+      } catch (e) {
+        written.current = written.current.filter((v) => v !== next);
+        throw e;
+      }
     },
-    [key],
+    [key, area],
   );
   return [value, save, ready];
 }
