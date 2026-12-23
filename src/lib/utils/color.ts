@@ -14,16 +14,20 @@ export function parseColor(input: string): Rgba | null {
     const n = (i: number) => Number.parseInt(hex.slice(i, i + 2), 16);
     return { r: n(0), g: n(2), b: n(4), a: hex.length === 8 ? Math.round((n(6) / 255) * 1000) / 1000 : 1 };
   }
+  const channel = (v: number) => Math.min(255, Math.max(0, v));
+  const alpha = (v: string | undefined) => {
+    if (!v) return 1;
+    return Math.min(1, v.endsWith("%") ? Number.parseFloat(v) / 100 : Number(v));
+  };
+  // CSS clamps what is out of range; "1.2.3" is no number at all.
+  const color = (r: number, g: number, b: number, a: number): Rgba | null =>
+    [r, g, b, a].some(Number.isNaN) ? null : { r: channel(r), g: channel(g), b: channel(b), a };
   m = /^rgba?\(\s*([\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)(?:[\s,/]+([\d.]+%?))?\s*\)$/.exec(s);
-  if (m) {
-    const a = m[4] ? (m[4].endsWith("%") ? Number.parseFloat(m[4]) / 100 : Number(m[4])) : 1;
-    return { r: Number(m[1]), g: Number(m[2]), b: Number(m[3]), a };
-  }
+  if (m) return color(Number(m[1]), Number(m[2]), Number(m[3]), alpha(m[4]));
   m = /^hsla?\(\s*([\d.]+)(?:deg)?[\s,]+([\d.]+)%[\s,]+([\d.]+)%(?:[\s,/]+([\d.]+%?))?\s*\)$/.exec(s);
   if (m) {
-    const [r, g, b] = hslToRgb(Number(m[1]), Number(m[2]) / 100, Number(m[3]) / 100);
-    const a = m[4] ? (m[4].endsWith("%") ? Number.parseFloat(m[4]) / 100 : Number(m[4])) : 1;
-    return { r, g, b, a };
+    const [r, g, b] = hslToRgb(Number(m[1]), Math.min(1, Number(m[2]) / 100), Math.min(1, Number(m[3]) / 100));
+    return color(r, g, b, alpha(m[4]));
   }
   return null;
 }

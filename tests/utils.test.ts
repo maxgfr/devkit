@@ -121,5 +121,10 @@ describe("colors", () => {
     expect(toHex(c)).toBe("#0e7490");
     expect(toHsl(parseColor("#ff0000")!)).toBe("hsl(0 100% 50%)");
     expect(contrast(parseColor("#000")!, parseColor("#fff")!)).toBe(21);
+    // Out of range is clamped as in CSS, never an invalid hex.
+    expect(toHex(parseColor("rgb(300 0 0)")!)).toBe("#ff0000");
+    expect(toHex(parseColor("rgb(0 0 0 / 150%)")!)).toBe("#000000");
+    expect(toHex(parseColor("hsl(0 100% 150%)")!)).toBe("#ffffff");
+    expect(parseColor("rgb(1.2.3 0 0)")).toBeNull();
   });
 });
