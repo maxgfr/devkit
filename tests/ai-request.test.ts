@@ -119,6 +119,14 @@ describe("request context masking", () => {
     expect(ctx).toContain("page=2");
   });
 
+  it("masks a secret of the URL path in the prompts of the actions too", () => {
+    const path = ["services", "T0AAAAAAA", "B0BBBBBBB", "Zk3q9wXv8LmN2pQr7sTuVw1x"].join("/");
+    const hook = info({ method: "POST", url: `https://hooks.slack.com/${path}` });
+    expect(renderRequestContext(hook, undefined, 20_000)).not.toContain("Zk3q9wXv8LmN2pQr7sTuVw1x");
+    for (const action of REQUEST_ACTIONS) expect(action.prompt(hook), action.id).not.toContain("Zk3q9wXv8LmN2pQr7sTuVw1x");
+    expect(REQUEST_ACTIONS.find((a) => a.id === "client")!.prompt(info())).toContain("GET /v1/users/42:");
+  });
+
   it("masks credential-named fields and tokens in the bodies", () => {
     const ctx = renderRequestContext(
       info({

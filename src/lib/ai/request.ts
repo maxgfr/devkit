@@ -280,6 +280,9 @@ const pathOf = (url: string) => {
   }
 };
 
+/** The path of a URL for a prompt, its secrets masked like in the context (a webhook address is one). */
+const promptPath = (url: string) => pathOf(redactText(url));
+
 export const REQUEST_ACTIONS: RequestAction[] = [
   {
     id: "explain",
@@ -317,7 +320,7 @@ export const REQUEST_ACTIONS: RequestAction[] = [
         : [
             "Write a typed TypeScript client for this request.",
             `1) TypeScript types for the response body${info.requestBody?.trim() ? " and for the request body" : ""}, inferred from the data shown (fields that look optional marked so, string unions for obvious enums, field names kept exactly).`,
-            `2) A typed async \`fetch\` function for ${info.method.toUpperCase()} ${pathOf(info.url)}: path and query parameters as typed arguments, the headers the API needs, the JSON body, a check of \`response.ok\` that throws a useful error, and the typed result.`,
+            `2) A typed async \`fetch\` function for ${info.method.toUpperCase()} ${promptPath(info.url)}: path and query parameters as typed arguments, the headers the API needs, the JSON body, a check of \`response.ok\` that throws a useful error, and the typed result.`,
             "Take auth tokens from an argument or the environment, never hard-code them.",
             "Answer with one ```ts block, then a short note on what you assumed.",
           ].join(" "),
@@ -341,7 +344,7 @@ export const REQUEST_ACTIONS: RequestAction[] = [
     prompt: (info, gql) =>
       [
         "Write a Playwright assertion for this request with `@playwright/test`.",
-        `Start \`page.waitForResponse\` before the action that triggers the request, matching it by method (${info.method.toUpperCase()}) and URL path (${pathOf(info.url)})${gql ? `, and by the GraphQL operation name${gql.operation.name ? ` (${gql.operation.name})` : ""} read from \`response.request().postDataJSON()\`` : ""}.`,
+        `Start \`page.waitForResponse\` before the action that triggers the request, matching it by method (${info.method.toUpperCase()}) and URL path (${promptPath(info.url)})${gql ? `, and by the GraphQL operation name${gql.operation.name ? ` (${gql.operation.name})` : ""} read from \`response.request().postDataJSON()\`` : ""}.`,
         `Then \`expect\` the status (${info.status || "the expected one"}) and the key fields of the JSON body${gql ? " (`data`, and no `errors`)" : ""}: types and values that should stay stable, not volatile ids or timestamps.`,
         "Answer with one ```ts block with a placeholder for the action that triggers the request, then one line on what to adapt.",
       ].join(" "),
