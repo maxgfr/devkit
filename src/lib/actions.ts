@@ -7,7 +7,7 @@ import { runInTab } from "./inject";
 import { DATA_VIEWER_FILE, dataViewerMessage } from "./data-viewer";
 import { JSON_VIEWER_HOST_ID } from "./json-viewer";
 import { forceJsonViewer, jsonViewerState } from "./page/json-viewer";
-import { PENDING_ROUTE_KEY } from "./panels";
+import { pendingRoute } from "./panels";
 import { clearWebStorage, toggleCss, toggleDesignMode, toggleOutline, unregisterServiceWorkers } from "./page/toggles";
 import { ALL_SITES, type PermissionNeed } from "./permissions";
 import { formatBytes } from "./storage-usage";
@@ -262,7 +262,7 @@ export const ACTIONS: ActionDef[] = [
     run: async ({ tab }) => {
       // Opening the side panel needs the user gesture: call it before anything is awaited.
       browser.sidePanel.open({ windowId: tab.windowId }).catch(() => undefined);
-      await browser.storage.session.set({ [PENDING_ROUTE_KEY]: { panel: "element", params: { pick: "1", at: String(Date.now()) } } });
+      await browser.storage.session.set(pendingRoute({ panel: "element", params: { pick: "1", at: String(Date.now()) } }));
       return { message: "Click an element in the page (Esc cancels)." };
     },
   },
@@ -292,7 +292,7 @@ export const ACTIONS: ActionDef[] = [
     needsPage: true,
     run: async ({ tab }) => {
       browser.sidePanel.open({ windowId: tab.windowId }).catch(() => undefined);
-      await browser.storage.session.set({ [PENDING_ROUTE_KEY]: { panel: "measure", params: { start: "1", at: String(Date.now()) } } });
+      await browser.storage.session.set(pendingRoute({ panel: "measure", params: { start: "1", at: String(Date.now()) } }));
       return { message: "Hover the page to measure (Esc exits)." };
     },
   },

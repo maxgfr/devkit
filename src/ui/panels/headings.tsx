@@ -43,7 +43,7 @@ import {
   showHeadingBadges,
 } from "../../lib/page/headings";
 import { collectLandmarks, type LandmarksSnapshot, type RawLandmark } from "../../lib/page/landmarks";
-import { PENDING_ROUTE_KEY } from "../../lib/panels";
+import { pendingRoute } from "../../lib/panels";
 import { BarList, LEVEL_TEXT, StatusIcon } from "../charts";
 import { Button, Checks, Code, CopyButton, Empty, ErrorText, Notice, Section, useToast } from "../components";
 import { useStored } from "../hooks";
@@ -176,7 +176,7 @@ export function Headings() {
       const focus: HeadingsFocus = { tabId: page.tabId, url: page.url, index: h.index };
       await browser.storage.session.set({ [HEADINGS_FOCUS_KEY]: focus });
     }
-    await browser.storage.session.set({ [PENDING_ROUTE_KEY]: { panel: "ask", params: { action, at: String(Date.now()) } } });
+    await browser.storage.session.set(pendingRoute({ panel: "ask", params: { action, at: String(Date.now()) } }));
   };
 
   const agentMd = useMemo(() => (data ? headingsMarkdown(data, { url: data.url }, lm ?? undefined) : ""), [data, lm]);

@@ -21,7 +21,7 @@ import { gatherReport } from "../../lib/bug-report-gather";
 import { injectionError, runInTab } from "../../lib/inject";
 import { enableErrorCapture } from "../../lib/error-capture";
 import { installErrorCapture } from "../../lib/page/errors";
-import { PENDING_ROUTE_KEY } from "../../lib/panels";
+import { pendingRoute } from "../../lib/panels";
 import { clearRecording, readRecorder, startRecording, stopRecording } from "../../lib/recorder";
 import { formatBytes } from "../../lib/storage-usage";
 import { formatVital } from "../../lib/viz";
@@ -160,7 +160,7 @@ export function BugReport() {
       at: Date.now(),
     };
     await browser.storage.session.set({ [REPORT_HANDOFF_KEY]: handoff });
-    await browser.storage.session.set({ [PENDING_ROUTE_KEY]: { panel: "ask", params: { action: "report", at: String(handoff.at) } } });
+    await browser.storage.session.set(pendingRoute({ panel: "ask", params: { action: "report", at: String(handoff.at) } }));
   };
 
   if (!page.canScript) return <AccessGate />;

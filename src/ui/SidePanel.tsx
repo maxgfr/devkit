@@ -1,9 +1,9 @@
 import { Suspense, useEffect, useRef, useState } from "react";
 import { browser } from "wxt/browser";
 import { CATEGORIES, type Category } from "../lib/actions";
-import { PANEL_IDS, PANELS, PENDING_ROUTE_KEY, type Route } from "../lib/panels";
+import { PANEL_IDS, isRouteForThisWindow, PANELS, PENDING_ROUTE_KEY, type Route } from "../lib/panels";
+import { pinnedTabId } from "../lib/tab";
 import { PanelBoundary, ToastProvider } from "./components";
-import { pinnedTabId } from "./hooks";
 import { NavContext } from "./nav";
 import { PageProvider, usePage } from "./page";
 import { PANEL_COMPONENTS } from "./panels";
@@ -89,7 +89,7 @@ function Shell() {
   useEffect(() => {
     const takePending = async () => {
       const { [PENDING_ROUTE_KEY]: pending } = await browser.storage.session.get(PENDING_ROUTE_KEY);
-      if (pending) {
+      if (pending && isRouteForThisWindow(pending)) {
         await browser.storage.session.remove(PENDING_ROUTE_KEY);
         go(pending as Route);
         return true;

@@ -25,7 +25,7 @@ import {
 import { auditKey, clearHighlight, highlightNode, loadAudit, runAxeAudit, type StoredAudit, saveAudit } from "../../lib/axe";
 import { injectionError, runInTab } from "../../lib/inject";
 import type { CollectResult, PickerApi, PickResult } from "../../lib/page/element";
-import { PENDING_ROUTE_KEY } from "../../lib/panels";
+import { pendingRoute } from "../../lib/panels";
 import { a11yVerdict, type Verdict } from "../../lib/report";
 import { Button, copyText, Empty, ErrorText, Notice, Section, useToast } from "../components";
 import { SegmentBar } from "../charts";
@@ -525,9 +525,9 @@ export function A11yAudit() {
   const ask = async (rule?: AuditRule) => {
     if (!audit || tabId === undefined) return;
     await saveAudit({ tabId, audit, focus: rule?.id });
-    await browser.storage.session.set({
-      [PENDING_ROUTE_KEY]: { panel: "ask", params: { action: rule ? "a11y-rule" : "a11y-review", at: String(Date.now()) } },
-    });
+    await browser.storage.session.set(
+      pendingRoute({ panel: "ask", params: { action: rule ? "a11y-rule" : "a11y-review", at: String(Date.now()) } }),
+    );
   };
 
   const openRules = useMemo(() => (audit ? audit.violations.length <= 4 : false), [audit]);

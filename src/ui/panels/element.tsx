@@ -15,7 +15,7 @@ import {
 import { injectionError, runInTab } from "../../lib/inject";
 import type { CollectOptions, CollectResult, PickerApi, PickResult } from "../../lib/page/element";
 import { readErrors } from "../../lib/page/errors";
-import { PENDING_ROUTE_KEY } from "../../lib/panels";
+import { pendingRoute } from "../../lib/panels";
 import { Button, Code, copyText, Empty, JsonTree, Notice, Section, useToast } from "../components";
 import { useStored } from "../hooks";
 import { AccessGate, usePage } from "../page";
@@ -221,7 +221,7 @@ export function ElementPicker({ params }: PanelProps) {
       at: Date.now(),
     };
     await browser.storage.session.set({ [ELEMENT_HANDOFF_KEY]: handoff });
-    await browser.storage.session.set({ [PENDING_ROUTE_KEY]: { panel: "ask", params: { action: "element", at: String(handoff.at) } } });
+    await browser.storage.session.set(pendingRoute({ panel: "ask", params: { action: "element", at: String(handoff.at) } }));
   };
 
   const fw = info?.framework;

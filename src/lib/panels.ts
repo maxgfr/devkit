@@ -1,4 +1,5 @@
 import type { Category } from "./actions";
+import { pinnedTabId } from "./tab";
 
 /** Side panel views. The popup palette and context menus open them by id. */
 export interface PanelDef {
@@ -535,4 +536,11 @@ export interface Route {
   params?: Record<string, string>;
 }
 
+/** The session storage key of the route a side panel opens next. */
 export const PENDING_ROUTE_KEY = "pendingRoute";
+
+/** What to store to open `route`: in this window when it is pinned to a tab, else in the side panel. */
+export const pendingRoute = (route: Route) => ({ [PENDING_ROUTE_KEY]: { ...route, pinned: pinnedTabId() ?? undefined } });
+
+/** Whether this window is the one a stored route is meant for. A window pinned to another tab would run it on its own page. */
+export const isRouteForThisWindow = (stored: { pinned?: number }) => (stored.pinned ?? null) === pinnedTabId();

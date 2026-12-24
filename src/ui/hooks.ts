@@ -1,15 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { browser } from "wxt/browser";
 import { ALL_SITES } from "../lib/permissions";
-import { activeTab, isScriptable, originOf, originPattern, type Tab } from "../lib/tab";
+import { activeTab, isScriptable, originOf, originPattern, pinnedTabId, type Tab } from "../lib/tab";
 
 /** The active tab of this window, kept up to date as the user switches and navigates. */
-/** Tab id the page is pinned to (`?tab=123`, used by the popped-out panel), or null to follow the active tab. */
-export const pinnedTabId = (): number | null => {
-  const id = Number(new URLSearchParams(location.search).get("tab"));
-  return Number.isInteger(id) && id > 0 ? id : null;
-};
-
 export function useActiveTab(): { tab: Tab | undefined; refresh: () => void } {
   const [tab, setTab] = useState<Tab | undefined>();
   const refresh = useCallback(() => {
