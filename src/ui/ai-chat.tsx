@@ -115,7 +115,7 @@ export interface Answer {
   setBusy(status: string | null): void;
   /** An answer is streaming. */
   running: boolean;
-  /** Streams an answer; resolves with the outcome, or null when no model is ready. */
+  /** Streams an answer; resolves with the outcome, or null when no model is ready or the page was left. */
   ask(options: AskOptions): Promise<StreamOutcome | null>;
   /** Stops the answer being streamed. */
   stop(): void;
@@ -141,12 +141,20 @@ export function useAnswer(model: Pick<ModelState, "settings" | "capabilities">):
   const modelRef = useRef(model);
   modelRef.current = model;
 
-  useEffect(() => () => abort.current?.abort(), []);
+  // Reading the page comes before `ask`: a panel left meanwhile sends nothing.
+  const left = useRef(false);
+  useEffect(() => {
+    left.current = false;
+    return () => {
+      left.current = true;
+      abort.current?.abort();
+    };
+  }, []);
 
   const ask = useCallback(
     async (options: AskOptions): Promise<StreamOutcome | null> => {
       const { settings, capabilities } = modelRef.current;
-      if (!settings || !capabilities) return null;
+      if (!settings || !capabilities || left.current) return null;
       const userMessage: ModelMessage = typeof options.user === "string" ? { role: "user", content: options.user } : options.user;
       const display = options.display ?? (typeof options.user === "string" ? options.user : "");
       const messages = [...(options.fresh ? [] : historyRef.current), userMessage];

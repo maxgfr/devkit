@@ -85,4 +85,12 @@ describe("useAnswer", () => {
     expect(answer().history.map((m) => m.content)).toEqual(["second question", "second answer"]);
     unmount();
   });
+
+  it("sends nothing once the panel was left while the page was being read", async () => {
+    const { answer, unmount } = renderAnswer();
+    const { ask } = answer();
+    unmount();
+    void ask({ system: "s", user: "the page" });
+    expect(streams).toHaveLength(0);
+  });
 });
