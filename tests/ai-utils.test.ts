@@ -121,6 +121,14 @@ describe("jwtPrompt", () => {
     expect(p).toContain("j•••@•••.com");
     expect(p).toContain('"role": "admin"');
   });
+  it("masks the credentials a claim holds, and keeps the claims that only describe the login", () => {
+    const claims = { refresh_token: "rt-7f3a9c1e5b", ctx: { api_key: "ak-7f3a9c1e5b" }, auth_time: now / 1000 - 7200, token_use: "access" };
+    const p = jwtPrompt(jwt(header, { ...payload, ...claims }, signature), now);
+    expect(p).not.toContain("rt-7f3a9c1e5b");
+    expect(p).not.toContain("ak-7f3a9c1e5b");
+    expect(p).toContain(`"auth_time": ${claims.auth_time}`);
+    expect(p).toContain('"token_use": "access"');
+  });
   it("includes decoded times and devkit's checks", () => {
     const p = jwtPrompt(token, now);
     expect(p).toContain("exp: 2025-12-31T23:00:00.000Z");

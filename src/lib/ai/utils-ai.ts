@@ -8,7 +8,7 @@ import { explainCron } from "../utils/cron";
 import { decodeJwt, jwtChecks } from "../utils/jwt";
 import { extractFence } from "./answer";
 import { SYSTEM_PROMPT } from "./prompts";
-import { redactText } from "./redact";
+import { redactJson, redactText } from "./redact";
 
 /** devkit's system prompt, with pasted input framed as untrusted like page data. */
 export const UTILS_SYSTEM_PROMPT = `${SYSTEM_PROMPT}
@@ -131,13 +131,17 @@ export function parseCronAnswer(text: string): string | null {
 /** Standard claims that name a person: masked whole, on top of `maskPii` (e-mails, phones, cards, IBANs). */
 const PERSON_CLAIMS = /^(name|given_name|family_name|middle_name|nickname|preferred_username|birthdate|address|phone_number|picture)$/i;
 
+/** Standard claims named like a credential that hold none: when and how the login happened. */
+const PUBLIC_CLAIMS = ["auth_time", "token_use"];
+
 function maskClaims(payload: Record<string, unknown>): Record<string, unknown> {
-  const masked = maskPii(payload);
+  const kept = Object.fromEntries(PUBLIC_CLAIMS.filter((k) => k in payload).map((k) => [k, payload[k]]));
+  const masked = maskPii({ ...(redactJson(payload) as Record<string, unknown>), ...kept });
   return Object.fromEntries(Object.entries(masked).map(([k, v]) => [k, PERSON_CLAIMS.test(k) && v !== null && v !== "" ? "•••" : v]));
 }
 
 /**
- * The prompt that explains a token: its header and payload (personal data masked), the decoded
+ * The prompt that explains a token: its header and payload (credentials and personal data masked), the decoded
  * times and devkit's checks. Never the signature nor the raw token. Throws when it does not decode.
  */
 export function jwtPrompt(token: string, now = Date.now()): string {
