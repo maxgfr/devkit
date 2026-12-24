@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { type DataDoc, renderDataContext } from "../src/lib/ai/data";
-import { isSensitiveKey, redactCsvLines, redactJson, redactKeyedText, redactText } from "../src/lib/ai/redact";
+import { isSensitiveKey, redactCsvRecords, redactJson, redactKeyedText, redactText } from "../src/lib/ai/redact";
+import { type Delimiter, rawCsvRecords } from "../src/lib/formats/csv";
 import { redactGraphqlQuery, renderRequestContext } from "../src/lib/ai/request";
 import { sampleValue } from "../src/lib/data-ai";
 import { maskPii } from "../src/lib/datalayer";
@@ -128,7 +129,7 @@ describe("redactJson", () => {
   });
 });
 
-describe("redactKeyedText and redactCsvLines", () => {
+describe("redactKeyedText and redactCsvRecords", () => {
   it("masks the literals of credential-named keys in text that may not parse", () => {
     const out = redactKeyedText('{"user": "ada", "password": "hunter2hunter2", "pin": 12345678, "items": [');
     expect(out).toContain('"user": "ada"');
@@ -137,13 +138,14 @@ describe("redactKeyedText and redactCsvLines", () => {
   });
 
   it("masks the cells of credential-named columns", () => {
-    const lines = redactCsvLines(["id,email,password,note", '1,a@x.co,"hunter, 2",ok', "2,b@x.co,s3cretpass,fine"], ",");
+    const masked = (lines: string[], d: Delimiter) => redactCsvRecords(rawCsvRecords(lines.join("\n"), d), d);
+    const lines = masked(["id,email,password,note", '1,a@x.co,"hunter, 2",ok', "2,b@x.co,s3cretpass,fine"], ",");
     expect(lines[0]).toBe("id,email,password,note");
     expect(lines.join("\n")).not.toMatch(/hunter|s3cretpass/);
     expect(lines[1]!.endsWith(",ok")).toBe(true);
     expect(lines[2]!.split(",")).toHaveLength(4);
-    expect(redactCsvLines(["a\tb", "1\t2"], "\t")).toEqual(["a\tb", "1\t2"]);
-    expect(redactCsvLines(["user\tsessionId", "ada\tabcdef123456"], "\t")[1]).not.toContain("abcdef123456");
+    expect(masked(["a\tb", "1\t2"], "\t")).toEqual(["a\tb", "1\t2"]);
+    expect(masked(["user\tsessionId", "ada\tabcdef123456"], "\t")[1]).not.toContain("abcdef123456");
   });
 });
 
@@ -182,6 +184,16 @@ describe("data page Ask AI: credentials", () => {
       expect(out).not.toMatch(/hunter2pw|s3cretpass/);
       expect(out).toMatch(/^ada.*Ada$/m);
     }
+  });
+
+  it("masks the columns after a quoted field that spans lines or a quote inside a text", () => {
+    const spanning = csvText('user,note,password\nada,"first line\nsecond, line",hunter2pw\nbob,ok,s3cretpass\n');
+    expect(spanning).toContain('ada,"first line\nsecond, line",');
+    expect(spanning).not.toMatch(/hunter2pw|s3cretpass/);
+    expect(csvText('password,note\n"hunter2pw\nline two",ok\n')).not.toMatch(/hunter2pw|line two/);
+    expect(csvText('user,size,password\nada,5" pipe,hunter2pw\nbob,6,s3cretpass\n')).not.toMatch(/hunter2pw|s3cretpass/);
+    // A quote never closed: read line by line.
+    expect(csvText('user,password,note\nada,hunter2pw,"open\nbob,s3cretpass,ok\n')).not.toMatch(/hunter2pw|s3cretpass/);
   });
 
   it("masks CSV columns named like credentials, and JSON Lines values", () => {

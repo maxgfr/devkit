@@ -181,48 +181,22 @@ export function redactKeyedText(text: string, opts: RedactOptions = {}): string 
 
 /* CSV and TSV */
 
-/** The raw fields of one CSV line (quotes kept), split on `delimiter` outside quotes. */
-function rawFields(line: string, delimiter: string): string[] {
-  const out: string[] = [];
-  let field = "";
-  let quoted = false;
-  for (let i = 0; i < line.length; i++) {
-    const c = line[i]!;
-    if (c === '"') quoted = !quoted;
-    if (c === delimiter && !quoted) {
-      out.push(field);
-      field = "";
-    } else field += c;
-  }
-  out.push(field);
-  return out;
-}
-
 const fieldValue = (raw: string) => {
   const t = raw.trim();
   return t.startsWith('"') && t.endsWith('"') && t.length >= 2 ? t.slice(1, -1).replace(/""/g, '"') : t;
 };
 
-/**
- * CSV or TSV lines (the first one the header) with the cells of credential-named columns masked.
- * Fields are split per line: a quoted field spanning lines is read as best it can be.
- */
-export function redactCsvLines(lines: string[], delimiter: Delimiter): string[] {
-  if (!lines.length) return lines;
-  const header = rawFields(lines[0]!, delimiter).map(fieldValue);
-  const sensitive = new Set(header.flatMap((h, i) => (isSensitiveKey(h) ? [i] : [])));
-  if (!sensitive.size) return lines;
-  return [
-    lines[0]!,
-    ...lines.slice(1).map((line) =>
-      rawFields(line, delimiter)
-        .map((raw, i) => {
-          const v = fieldValue(raw);
-          if (!sensitive.has(i) || !v) return raw;
-          const m = mask(v);
-          return m.includes(delimiter) || m.includes('"') ? `"${m.replace(/"/g, '""')}"` : m;
-        })
-        .join(delimiter),
-    ),
-  ];
+/** CSV or TSV records (`rawCsvRecords`, the first one the header) as text, the cells of credential-named columns masked. */
+export function redactCsvRecords(records: string[][], delimiter: Delimiter): string[] {
+  const sensitive = new Set((records[0] ?? []).flatMap((h, i) => (isSensitiveKey(fieldValue(h)) ? [i] : [])));
+  return records.map((fields, row) =>
+    fields
+      .map((raw, i) => {
+        const v = fieldValue(raw);
+        if (!row || !sensitive.has(i) || !v) return raw;
+        const m = mask(v);
+        return m.includes(delimiter) || m.includes('"') ? `"${m.replace(/"/g, '""')}"` : m;
+      })
+      .join(delimiter),
+  );
 }

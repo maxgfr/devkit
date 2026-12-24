@@ -4,12 +4,12 @@
 import { createRedactor } from "../bug-report";
 import { type DataSnapshot, sampleValue } from "../data-ai";
 import { FORMAT_LABELS } from "../data-viewer";
-import { sniffDelimiter } from "../formats/csv";
+import { rawCsvRecords, sniffDelimiter } from "../formats/csv";
 import { formatSize } from "../json-viewer";
 import { inferShape, type Shape, shapeToJsonSchema, shapeToTypeScript, shapeToZod } from "../utils/schema";
 import { parseQuery, QUERY_GRAMMAR } from "../viewer/query";
 import { extractFence } from "./answer";
-import { redactCsvLines, redactJson, redactKeyedText } from "./redact";
+import { redactCsvRecords, redactJson, redactKeyedText } from "./redact";
 
 export const DATA_SYSTEM_PROMPT = `You are devkit, an assistant for web developers built into their browser.
 You receive a data document (JSON, YAML, JSON Lines, XML, CSV or TSV) the developer opened in a tab:
@@ -212,12 +212,13 @@ function sampleSection(doc: DataDoc, t: Trim): Sample {
     };
   }
   if (format === "csv" || format === "tsv") {
-    const all = lines(text);
-    const shown = all.slice(0, t.csvRows + 1);
-    const more = all.length - shown.length;
-    // Columns named like credentials, secrets and personal data masked on the whole lines, then lines cut.
     const delimiter = sniffDelimiter(text, format === "tsv") ?? (format === "tsv" ? "\t" : ",");
-    const safe = redactCsvLines(shown, delimiter).map((l) => cut(redactKeyedText(l, { pii: true }), t.string * 3));
+    const all = rawCsvRecords(text, delimiter);
+    const records = all.slice(0, t.csvRows + 1);
+    const shown = records.map((r) => r.join(delimiter));
+    const more = all.length - shown.length;
+    // Columns named like credentials, secrets and personal data masked on the whole records, then records cut.
+    const safe = redactCsvRecords(records, delimiter).map((l) => cut(redactKeyedText(l, { pii: true }), t.string * 3));
     const trimmed = more > 0 || shown.some((l) => l.length > t.string * 3);
     const body = safe.join("\n");
     const masked = safe.some((l, i) => l !== cut(shown[i]!, t.string * 3));

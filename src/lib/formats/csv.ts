@@ -104,6 +104,43 @@ export function parseCsv(text: string, delimiter: Delimiter = ","): CsvResult {
   return { rows, lines, issues };
 }
 
+/**
+ * The records of `text` as they are written, each split into its raw fields (quotes kept), read like
+ * `parseCsv`. From a quote that is never closed on, a record is one line.
+ */
+export function rawCsvRecords(text: string, delimiter: Delimiter): string[][] {
+  const src = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
+  const records: string[][] = [];
+  let row: string[] = [];
+  let start = 0;
+  let i = 0;
+  let unclosed = false;
+  const endRecord = () => {
+    row.push(src.slice(start, i));
+    if (row.length > 1 || row[0]) records.push(row);
+    row = [];
+  };
+  while (i < src.length) {
+    const c = src[i]!;
+    if (c === '"' && i === start && !unclosed) {
+      let end = src.indexOf('"', i + 1);
+      while (end >= 0 && src[end + 1] === '"') end = src.indexOf('"', end + 2);
+      if (end >= 0) i = end;
+      else unclosed = true;
+    } else if (c === delimiter) {
+      row.push(src.slice(start, i));
+      start = i + 1;
+    } else if (c === "\r" || c === "\n") {
+      endRecord();
+      if (c === "\r" && src[i + 1] === "\n") i++;
+      start = i + 1;
+    }
+    i++;
+  }
+  endRecord();
+  return records;
+}
+
 /** Records of the first `maxChars` characters, cut at the last complete line. */
 function sample(text: string, maxChars = 16_384): string {
   if (text.length <= maxChars) return text;
