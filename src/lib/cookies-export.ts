@@ -35,7 +35,7 @@ const NETSCAPE_HEADER = ["# Netscape HTTP Cookie File", "# https://curl.se/docs/
 
 /** Identity of a cookie in a jar: domain, path, name and, for partitioned cookies, the top-level site. */
 export function cookieKey(c: Pick<ExportCookie, "domain" | "path" | "name" | "partitionKey">): string {
-  return `${c.domain}${c.path}${c.name}${c.partitionKey ? `@${c.partitionKey.topLevelSite ?? ""}` : ""}`;
+  return JSON.stringify([c.domain, c.path, c.name, c.partitionKey ? (c.partitionKey.topLevelSite ?? "") : null]);
 }
 
 /** Keeps the first cookie of each `cookieKey`. */

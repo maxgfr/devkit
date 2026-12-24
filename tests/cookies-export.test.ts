@@ -232,6 +232,11 @@ describe("table rows and partitioned cookies", () => {
     expect(out).toHaveLength(2);
     expect(netscapeRows(out).map((r) => r.partitioned)).toEqual([false, true]);
   });
+
+  it("keeps two cookies apart whose path and name read the same end to end", () => {
+    const pair = [cookie({ path: "/a", name: "bc" }), cookie({ path: "/ab", name: "c" })];
+    expect(dedupeCookies(pair)).toEqual(pair);
+  });
 });
 
 describe("Copy cookies.txt action", () => {
