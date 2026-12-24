@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>devkit : une extension Chrome pour développeurs web</title>
+<meta name="description" content="Vider le cache d’un site, contrôler son SEO, ses données structurées et ses en-têtes, modifier ses requêtes : les outils du développeur web dans un panneau.">
+<link rel="canonical" href="https://devkit.maxgfr.fr/fr/">
+<link rel="alternate" hreflang="en" href="https://devkit.maxgfr.fr/">
+<link rel="alternate" hreflang="fr" href="https://devkit.maxgfr.fr/fr/">
+<link rel="alternate" hreflang="x-default" href="https://devkit.maxgfr.fr/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="devkit">
+<meta property="og:title" content="devkit : une extension Chrome pour développeurs web">
+<meta property="og:description" content="Vider le cache d’un site, contrôler son SEO, ses données structurées et ses en-têtes, modifier ses requêtes : les outils du développeur web dans un panneau.">
+<meta property="og:url" content="https://devkit.maxgfr.fr/fr/">
+<meta property="og:image" content="https://devkit.maxgfr.fr/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:locale" content="fr_FR">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"devkit","url":"https://devkit.maxgfr.fr/","description":"Vider le cache d’un site, contrôler son SEO, ses données structurées et ses en-têtes, modifier ses requêtes : les outils du développeur web dans un panneau.","image":"https://devkit.maxgfr.fr/og.png","applicationCategory":"DeveloperApplication","operatingSystem":"Any","inLanguage":["en"],"isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"EUR"},"sameAs":"https://github.com/maxgfr/devkit","author":{"@type":"Person","name":"Maxime Golfier","url":"https://maxgfr.fr/"}}</script>
+<link rel="icon" href="../img/icon.png">
+<style>
+:root{color-scheme:light dark;--accent:#0e7490;--bg:#fff;--fg:#17181c;--soft:#5a5d66;--line:#e3e4e8}
+@media (prefers-color-scheme:dark){:root{--accent:color-mix(in oklab,#0e7490 45%,#fff);--bg:#121317;--fg:#eceded;--soft:#a5a8b1;--line:#2b2d34}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:1.0625rem/1.6 system-ui,sans-serif}
+main,header,footer{max-width:42rem;margin:0 auto;padding:0 1.25rem}header{display:flex;align-items:center;gap:.75rem;padding-top:2rem}
+header img{width:2.5rem;height:2.5rem;border-radius:.5rem}header a.name{color:inherit;font-weight:600;text-decoration:none}header a.lang{margin-left:auto}
+h1{font-size:clamp(1.75rem,1.3rem + 2vw,2.5rem);line-height:1.15;letter-spacing:-.02em;margin:2.5rem 0 1rem;text-wrap:balance}
+h2{font-size:1.25rem;line-height:1.3;margin:2.5rem 0 .5rem}h3{font-size:1.0625rem;margin:1.25rem 0 .25rem}p{margin:.5rem 0;text-wrap:pretty}ul{padding-left:1.25rem}li{margin:.25rem 0}
+a{color:var(--accent);text-underline-offset:.2em}a:focus-visible{outline:3px solid var(--accent);outline-offset:3px;border-radius:.25rem}
+a.open{display:inline-block;margin:1.25rem 0;padding:.75rem 1.25rem;border-radius:.625rem;background:var(--accent);color:var(--bg);font-weight:600;text-decoration:none}
+footer{margin-top:3rem;padding-top:1.25rem;padding-bottom:3rem;border-top:1px solid var(--line);color:var(--soft)}
+code{font-size:.9em;overflow-wrap:anywhere}
+</style>
+</head>
+<body>
+<header><img src="../img/icon.png" alt="" width="40" height="40"><a class="name" href="../">devkit</a><a class="lang" hreflang="en" lang="en" href="../">In English</a></header>
+<main>
+<h1>Les outils du développeur web dans un seul panneau de Chrome</h1>
+<p>devkit remplace plusieurs petites extensions par une seule. Un panneau latéral regroupe ce qu’on fait sans cesse en développant un site : vider son cache, lire ses balises, vérifier ses en-têtes, modifier une requête.</p>
+<p>L’extension est gratuite et son code est public. Son interface est en anglais.</p>
+<p><a class="open" href="../">Voir devkit (en anglais)</a></p>
+<h2>Ce qu’on y trouve</h2>
+<ul>
+<li>Cache : rechargement forcé, cookies, stockage local, IndexedDB, service workers, et une remise à zéro complète du site.</li>
+<li>Inspection : titre et description, Open Graph, hreflang, titres h1 à h6, données structurées JSON-LD, Web Vitals, erreurs de la console, liens cassés.</li>
+<li>Sécurité : une note pour les en-têtes, avec ce qui manque.</li>
+<li>Réseau : règles pour modifier ou simuler des requêtes, suivi des redirections.</li>
+<li>Utilitaires : lecture d’un JWT, expressions régulières, comparaison de documents, vue lisible des pages JSON, XML, CSV et YAML.</li>
+</ul>
+<h2>Un exemple</h2>
+<p>Le prix de vos produits n’apparaît plus dans Google. Ouvrez la page, tapez Alt+Maj+D puis <code>json-ld</code>. Le panneau liste les blocs, signale une virgule en trop avec sa ligne, ou un prix écrit « €24,90 » là où il faut un nombre.</p>
+<p>Le bouton Copy for agent copie le problème, l’endroit exact et la correction, dans un format qu’un assistant de code sait utiliser.</p>
+<h2>L’analyse par une IA, si vous en voulez une</h2>
+<p>Vous pouvez demander un résumé de la page, un plan de correction ou un test. Il faut votre propre clé chez un fournisseur, ou un modèle sur votre machine avec Ollama ou LM Studio. Les autres outils marchent sans.</p>
+<h2>Vos données</h2>
+<p>devkit n’a pas de serveur. La clé est chiffrée dans le navigateur et n’est envoyée qu’au fournisseur choisi. Quand vous lancez une analyse, les données de la page lui parviennent, après masquage des clés, des jetons et de la valeur des cookies. Une capture d’écran, elle, part telle quelle.</p>
+<p>L’extension demande l’accès à tous les sites, pour lire l’onglet où vous travaillez et présenter les fichiers JSON ou CSV. Chrome permet de limiter cet accès aux sites que vous choisissez. Si vous relisez du code sur GitHub ou GitLab, les noms des paquets sont envoyés aux registres publics pour afficher leur description ; cela se coupe dans les options.</p>
+<h2>Installation</h2>
+<p>Il faut Chrome 116 ou plus récent. Ajoutez devkit depuis le <a href="https://chromewebstore.google.com/detail/devkit/jbiemmlhdehncfkapmhlnkcimpfihnba">Chrome Web Store</a>, qui le met à jour tout seul. Alt+Maj+S ouvre ensuite le panneau.</p>
+<h2>Questions</h2>
+<h3>Existe-t-il une version pour Firefox ?</h3>
+<p>Non, seulement pour Chrome.</p>
+<h3>Peut-on exporter ses cookies pour curl ou yt-dlp ?</h3>
+<p>Oui, au format cookies.txt, en JSON ou en en-tête <code>Cookie</code>, pour le site ouvert.</p>
+<h3>Pourquoi Chrome affiche-t-il un avertissement de débogage ?</h3>
+<p>Certains outils passent par le débogueur de Chrome, comme la simulation de réponses d’API. Le navigateur le signale tant qu’ils sont actifs.</p>
+</main>
+<footer>
+<p><a href="https://github.com/maxgfr/devkit">Code source sur GitHub</a>. Fait par <a href="https://maxgfr.fr/">Maxime Golfier</a>.</p>
+<p>Autres apps : <a href="https://db-schema-viewer.maxgfr.fr/">DB Schema Viewer</a>, <a href="https://release-notes-finder.maxgfr.fr/">Release notes finder</a>, <a href="https://toolbelt.maxgfr.fr/">toolbelt</a>.</p>
+</footer>
+</body>
+</html>
