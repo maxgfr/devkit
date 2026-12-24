@@ -2,7 +2,7 @@
 // (`password`, `accessToken`, `sessionId`, `otp`…), the secrets the scanner finds, JWT and bearer
 // shapes, and with `pii` e-mails, phones, IBANs and cards. Shared by the request (DevTools) and the
 // data page (viewer) AI tools.
-import { createRedactor } from "../bug-report";
+import { createRedactor, paramName } from "../bug-report";
 import { maskPii } from "../datalayer";
 import { mask } from "../security/secrets";
 import { setOwn } from "../utils/own";
@@ -112,9 +112,10 @@ const KEY_LITERAL = /(["']?)([A-Za-z_$][\w$.-]*)\1(\s*[:=]\s*)("""[\s\S]*?"""|"(
 
 // `password: hunter2` (YAML), `DB_PASSWORD=…` (.env), `refresh_token=…&grant_type=…` (form body): a
 // credential-named key with an unquoted value, at the start of a line or of a `?`, `&`, `;`, `#` pair.
+// The name may be bracketed, percent-encoded or not: `user%5Bpassword%5D=…`.
 // After `=` the value runs to the next pair; after `:`, to the end of the line.
 const KEY_BARE =
-  /(^[ \t]*(?:export[ \t]+|-[ \t]+)?|[?&;#])([A-Za-z_][\w.-]*)(?:([ \t]*=[ \t]*)([^\s&;"'<>]+)|([ \t]*:[ \t]*)(?![\s"'])([^\r\n]+))/gm;
+  /(^[ \t]*(?:export[ \t]+|-[ \t]+)?|[?&;#])([A-Za-z_](?:[\w.[\]-]|%5[BD])*)(?:([ \t]*=[ \t]*)([^\s&;"'<>]+)|([ \t]*:[ \t]*)(?![\s"'])([^\r\n]+))/gm;
 // Not a value to mask: a YAML block, flow collection, anchor, alias or tag, a `$variable`, null and booleans.
 const NOT_A_VALUE = /^(?:[{[|>&*!]|\$[A-Za-z_{]|(?:null|~|true|false)\s*$)/i;
 
@@ -135,7 +136,7 @@ export function redactKeyedText(text: string, opts: RedactOptions = {}): string 
     )
     .replace(KEY_BARE, (all, head: string, name: string, eq?: string, pair?: string, colon?: string, line?: string) => {
       const value = (pair ?? line ?? "").trimEnd();
-      if (!isSensitiveKey(name) || !value || NOT_A_VALUE.test(value)) return all;
+      if (!isSensitiveKey(paramName(name)) || !value || NOT_A_VALUE.test(value)) return all;
       return `${head}${name}${eq ?? colon}${mask(value)}`;
     })
     .replace(XML_ELEMENT, (all, prefix = "", name: string, attrs = "", content: string, close: string) => {

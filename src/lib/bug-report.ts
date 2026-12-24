@@ -180,7 +180,9 @@ function requestLine(e: RequestEntry, origin: string): string {
 
 const SENSITIVE_PARAM =
   /^(?:.*[_-])?(?:token|access_?token|id_?token|refresh_?token|api_?key|apikey|key|secret|client_?secret|password|passwd|pwd|pass|auth|authorization|sig|signature|session|sessionid|sid|code|jwt|credentials?|otp)[1-9]?$/i;
-const URL_PARAM = /([?&;#])([\w.[\]-]{1,60})=([^&#\s"'<>`)\]]+)/g;
+/** The name of a form or URL field without its brackets: `user%5Bpassword%5D` is `user_password`. */
+export const paramName = (name: string) => name.replace(/(?:%5[BD]|[[\]])+/gi, "_").replace(/_$/, "");
+const URL_PARAM = /([?&;#])((?:[\w.[\]-]|%5[BD]){1,60})=([^&#\s"'<>`)\]]+)/g;
 
 export interface Redactor {
   redact: (text: string) => string;
@@ -199,7 +201,7 @@ export function createRedactor(corpus: string): Redactor {
   const values = new Map<string, string>();
   for (const f of scanSecrets([{ kind: "inline-script", label: "report", text: corpus }])) values.set(f.value, f.masked);
   const params = new Set<string>();
-  for (const m of corpus.matchAll(URL_PARAM)) if (SENSITIVE_PARAM.test(m[2]!) && m[3]!.length >= 4) params.add(m[3]!);
+  for (const m of corpus.matchAll(URL_PARAM)) if (SENSITIVE_PARAM.test(paramName(m[2]!)) && m[3]!.length >= 4) params.add(m[3]!);
   const all = new Set([...values.keys(), ...params]);
   const sorted = [...values.entries()].sort((a, b) => b[0].length - a[0].length);
   return {
@@ -210,7 +212,7 @@ export function createRedactor(corpus: string): Redactor {
       for (const [value, masked] of sorted) if (value && out.includes(value)) out = out.split(value).join(masked);
       // A text may be masked twice (the data, then the page made from it).
       return out.replace(URL_PARAM, (whole, sep: string, name: string, value: string) =>
-        SENSITIVE_PARAM.test(name) && value.length >= 4 && !value.startsWith("[redacted") ? `${sep}${name}=[redacted]` : whole,
+        SENSITIVE_PARAM.test(paramName(name)) && value.length >= 4 && !value.startsWith("[redacted") ? `${sep}${name}=[redacted]` : whole,
       );
     },
   };

@@ -22,6 +22,20 @@ describe("isSensitiveKey", () => {
   });
 });
 
+describe("form and URL names", () => {
+  it("masks bracketed names, percent-encoded or not", () => {
+    for (const [open, close] of [
+      ["[", "]"],
+      ["%5B", "%5D"],
+    ]) {
+      const body = `user${open}email${close}=ada&user${open}password${close}=hunter2pw&page${open}size${close}=20`;
+      expect(redactKeyedText(body)).not.toContain("hunter2pw");
+      expect(redactKeyedText(body)).toContain(`page${open}size${close}=20`);
+      expect(redactText(`https://x.test/join?${body}`)).toBe(`https://x.test/join?${body.replace("hunter2pw", "[redacted]")}`);
+    }
+  });
+});
+
 describe("redactJson", () => {
   it("masks credential-named strings and numbers, in arrays too", () => {
     const out = redactJson({
