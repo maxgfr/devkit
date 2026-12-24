@@ -36,6 +36,31 @@ describe("form and URL names", () => {
   });
 });
 
+describe("multipart bodies", () => {
+  const body = (value: string) =>
+    [
+      "------x",
+      'Content-Disposition: form-data; name="email"',
+      "",
+      "ada",
+      "------x",
+      'Content-Disposition: form-data; name="user[password]"',
+      "",
+      value,
+      "------x--",
+      "",
+    ].join("\r\n");
+
+  it("masks the field named like a credential, and no other", () => {
+    const out = redactKeyedText(body("hunter2pw"));
+    expect(out).not.toContain("hunter2pw");
+    expect(out).toContain('name="email"\r\n\r\nada\r\n------x\r\n');
+    expect(out).toContain('name="user[password]"\r\n\r\n');
+    expect(out.endsWith("\r\n------x--\r\n")).toBe(true);
+    expect(redactKeyedText(body(""))).toBe(body(""));
+  });
+});
+
 describe("redactJson", () => {
   it("masks credential-named strings and numbers, in arrays too", () => {
     const out = redactJson({

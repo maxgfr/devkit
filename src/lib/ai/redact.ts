@@ -122,6 +122,10 @@ const NOT_A_VALUE = /^(?:[{[|>&*!]|\$[A-Za-z_{]|(?:null|~|true|false)\s*$)/i;
 // `<password>hunter2</password>`, `<ns:access_token><![CDATA[…]]></ns:access_token>`: the text of an element named like a credential.
 const XML_ELEMENT = /<([A-Za-z_][\w.-]*:)?([A-Za-z_][\w.-]*)(\s[^<>]*)?>(<!\[CDATA\[[\s\S]*?\]\]>|[^<]+)(<\/\1\2\s*>)/g;
 
+// A field of a multipart form: its headers, a blank line, its value up to the next boundary.
+const MULTIPART_FIELD =
+  /(content-disposition:[ \t]*form-data;[^\r\n]*?\bname="([^"\r\n]*)"[^\r\n]*(?:\r?\n[^\r\n]+)*\r?\n\r?\n)([\s\S]*?)(?=\r?\n--|$(?![\s\S]))/gi;
+
 /**
  * `text` (JSON, YAML, .env, XML, GraphQL or form-like text that may not parse) with the values of
  * credential-named keys masked (quoted and number literals, unquoted values at the start of a line
@@ -143,7 +147,10 @@ export function redactKeyedText(text: string, opts: RedactOptions = {}): string 
       const inner = content.startsWith("<![CDATA[") ? content.slice(9, -3) : content;
       if (!isSensitiveKey(name) || !inner.trim()) return all;
       return `<${prefix}${name}${attrs}>${mask(inner.trim())}${close}`;
-    });
+    })
+    .replace(MULTIPART_FIELD, (all, head: string, name: string, value: string) =>
+      value.trim() && isSensitiveKey(paramName(name)) ? `${head}${mask(value.trim())}` : all,
+    );
   const out = redactText(keyed);
   return opts.pii ? maskPii(out) : out;
 }
