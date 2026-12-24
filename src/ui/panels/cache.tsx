@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { browser, type Browser } from "wxt/browser";
 import { ACTIONS, isNoCacheOn } from "../../lib/actions";
 import { runInTab } from "../../lib/inject";
+import { prettyJson } from "../../lib/mocks";
 import { ALL_SITES, ensurePermission } from "../../lib/permissions";
 import { cookiesMarkdown } from "../../lib/agent/security";
 import { plural } from "../../lib/agent-md";
@@ -565,13 +566,6 @@ export function Storage() {
     items.run();
   };
   const shown = (items.data ?? []).filter((i) => `${i.key} ${i.value}`.toLowerCase().includes(filter.toLowerCase()));
-  const pretty = (v: string) => {
-    try {
-      return JSON.stringify(JSON.parse(v), null, 2);
-    } catch {
-      return v;
-    }
-  };
   return (
     <AccessGate>
       <Section
@@ -636,7 +630,7 @@ export function Storage() {
               >
                 Save
               </Button>
-              <Button onClick={() => setEditing({ ...editing, value: pretty(editing.value) })}>Format JSON</Button>
+              <Button onClick={() => setEditing({ ...editing, value: prettyJson(editing.value) ?? editing.value })}>Format JSON</Button>
               <Button onClick={() => setEditing(null)}>Cancel</Button>
             </div>
           </div>

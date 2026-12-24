@@ -111,4 +111,13 @@ describe("Storage", () => {
         .map(([id]) => id),
     ).toEqual(["1 a.test local"]);
   });
+
+  it("formats JSON without changing its long numbers", async () => {
+    area(1, "local").set("order", '{"id":12345678901234567890,"total":10.5}');
+    await draw(Storage);
+    await click(button("Edit", row("order")));
+    await click(button("Format JSON"));
+    await click(button("Save"));
+    expect(area(1, "local").get("order")).toBe('{\n  "id": 12345678901234567890,\n  "total": 10.5\n}');
+  });
 });
