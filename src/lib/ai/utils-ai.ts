@@ -8,7 +8,7 @@ import { explainCron } from "../utils/cron";
 import { decodeJwt, jwtChecks } from "../utils/jwt";
 import { extractFence } from "./answer";
 import { SYSTEM_PROMPT } from "./prompts";
-import { redactJson, redactText } from "./redact";
+import { redactJson, redactKeyedText, redactText } from "./redact";
 
 /** devkit's system prompt, with pasted input framed as untrusted like page data. */
 export const UTILS_SYSTEM_PROMPT = `${SYSTEM_PROMPT}
@@ -52,7 +52,11 @@ export function regexPrompt(description: string, sample = ""): string {
     "## Description",
     fenced("text", description.trim()),
     ...(sample.trim()
-      ? ["", "## Sample text (untrusted): the regex should find in it what the description asks for", fenced("text", clip(sample, 4000))]
+      ? [
+          "",
+          "## Sample text (untrusted): the regex should find in it what the description asks for",
+          fenced("text", clip(redactKeyedText(sample), 4000)),
+        ]
       : []),
   ].join("\n");
 }

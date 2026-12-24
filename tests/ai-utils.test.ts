@@ -41,6 +41,12 @@ describe("prompts", () => {
     expect(p).toContain("write to a@b.co");
     expect(regexPrompt("digits")).not.toContain("Sample text");
   });
+  it("masks the credentials of the regex sample", () => {
+    const p = regexPrompt("log lines", "2026-01-01 GET /users\npassword=hunter2pw\nDB_TOKEN: 7f3a9c1e5b7f3a9c");
+    expect(p).toContain("2026-01-01 GET /users");
+    expect(p).not.toContain("hunter2pw");
+    expect(p).not.toContain("7f3a9c1e5b7f3a9c");
+  });
   it("asks for a cron block", () => {
     expect(cronPrompt("every weekday at 9")).toContain("```cron");
   });
