@@ -1,6 +1,6 @@
 // Options › Backup: request rules and environment groups as a file.
 import { browser } from "wxt/browser";
-import { type NetRule, readRules, RULES_KEY, saveRules } from "./dnr";
+import { type NetRule, readRuleFile, RULES_KEY, saveRules } from "./dnr";
 import { type EnvGroup, ENVS_KEY, readEnvs, saveEnvs } from "./envs";
 
 export async function backupText(): Promise<string> {
@@ -17,7 +17,7 @@ export async function restoreBackup(text: string): Promise<{ rules: number | nul
     if (!list) throw new Error(`the ${what} of this file cannot be read`);
     return list;
   };
-  const rules = part<NetRule>(RULES_KEY, readRules, "request rules");
+  const rules = part<NetRule>(RULES_KEY, readRuleFile, "request rules");
   const envs = part<EnvGroup>(ENVS_KEY, readEnvs, "environment groups");
   if (!rules && !envs) throw new Error("this is not a devkit backup");
   if (rules) await saveRules(rules);

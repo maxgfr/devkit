@@ -121,6 +121,18 @@ describe("saving and restoring rules", () => {
     for (const bad of [{}, [{ match: "x" }], [null], "text"]) expect(readRules(bad)).toBeNull();
   });
 
+  it("keeps the rules in use when a rule of the backup has no URL filter", async () => {
+    await saveRules([rule]);
+    await expect(restoreBackup(JSON.stringify({ netRules: [{ kind: "block", urlFilter: "||ads.example" }] }))).rejects.toThrow(
+      /request rules/,
+    );
+    expect(await loadRules()).toEqual([rule]);
+    // An empty filter is a rule still being written: it is kept.
+    const draft = { ...newRule("block"), match: "" };
+    await restoreBackup(JSON.stringify({ netRules: [rule, draft] }));
+    expect(await loadRules()).toEqual([rule, draft]);
+  });
+
   it("changes nothing when the backup is wrong, and says so", async () => {
     await saveRules([rule]);
     for (const text of ["{}", "null", '{"netRules":[{"kind":"nope"}]}', '{"netRules":[],"envGroups":{"a":1}}'])

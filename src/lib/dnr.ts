@@ -156,6 +156,10 @@ export function readRules(value: unknown): NetRule[] | null {
   return rules;
 }
 
+/** The rules of a file: like `readRules`, null too when one has no URL filter. It would replace a rule in use and do nothing. */
+export const readRuleFile = (value: unknown): NetRule[] | null =>
+  Array.isArray(value) && value.every((item) => typeof item?.match === "string") ? readRules(value) : null;
+
 export async function loadRules(): Promise<NetRule[]> {
   const { [RULES_KEY]: rules } = await browser.storage.local.get(RULES_KEY);
   return readRules(rules) ?? [];
