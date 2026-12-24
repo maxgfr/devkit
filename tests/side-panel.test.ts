@@ -3,7 +3,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeBrowser } from "wxt/testing/fake-browser";
 import { ACTIONS } from "../src/lib/actions";
-import { PENDING_ROUTE_KEY } from "../src/lib/panels";
+import { PENDING_ROUTE_KEY, pendingRoute } from "../src/lib/panels";
 import { SidePanelApp } from "../src/ui/SidePanel";
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -35,10 +35,27 @@ const shown = () => host.querySelector('.subnav [aria-pressed="true"]')?.textCon
 
 describe("a route waiting for a panel", () => {
   const tab = { id: 5, url: "https://a.test/", title: "A", windowId: 1 } as never;
+  const route = { panel: "measure" };
   const measure = ACTIONS.find((a) => a.id === "measure-distances")!;
 
-  it("asked from the side panel or a menu, is not taken by a window pinned to a tab", async () => {
+  it("asked from a page, a menu or the popup, opens in a window pinned to that tab", async () => {
     await measure.run({ tab } as never);
+    at("?tab=5");
+    await open();
+    expect(await pending()).toBeUndefined();
+    expect(shown()).toMatch(/Measure/);
+  });
+
+  it("asked from a page, a menu or the popup, is not taken by a window pinned to another tab", async () => {
+    await measure.run({ tab } as never);
+    at("?tab=6");
+    await open();
+    expect(await pending()).toMatchObject({ panel: "measure" });
+    expect(shown()).not.toMatch(/Measure/);
+  });
+
+  it("asked from a button of the side panel, is not taken by a window pinned to a tab", async () => {
+    await fakeBrowser.storage.session.set(pendingRoute(route));
     at("?tab=5");
     await open();
     expect(await pending()).toMatchObject({ panel: "measure" });
@@ -59,7 +76,7 @@ describe("a route waiting for a panel", () => {
     expect(shown()).toMatch(/Measure/);
   });
 
-  it("asked from the side panel, opens in the side panel", async () => {
+  it("asked from a page, a menu or the popup, opens in the side panel", async () => {
     await measure.run({ tab } as never);
     await open();
     expect(await pending()).toBeUndefined();

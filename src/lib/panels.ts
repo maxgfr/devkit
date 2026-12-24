@@ -539,8 +539,16 @@ export interface Route {
 /** The session storage key of the route a side panel opens next. */
 export const PENDING_ROUTE_KEY = "pendingRoute";
 
-/** What to store to open `route`: in this window when it is pinned to a tab, else in the side panel. */
-export const pendingRoute = (route: Route) => ({ [PENDING_ROUTE_KEY]: { ...route, pinned: pinnedTabId() ?? undefined } });
+/**
+ * What to store to open `route`. Asked for in a window pinned to a tab, it opens there; from a page, a menu or the popup
+ * about `tabId`, in the side panel or a window pinned to that tab; else in the side panel.
+ */
+export const pendingRoute = (route: Route, tabId?: number) => ({
+  [PENDING_ROUTE_KEY]: { ...route, tab: tabId, pinned: pinnedTabId() ?? undefined },
+});
 
-/** Whether this window is the one a stored route is meant for. A window pinned to another tab would run it on its own page. */
-export const isRouteForThisWindow = (stored: { pinned?: number }) => (stored.pinned ?? null) === pinnedTabId();
+/** Whether this window may open a stored route: one pinned to another tab would run it on the wrong page. */
+export const isRouteForThisWindow = (stored: { tab?: number; pinned?: number }) => {
+  const own = pinnedTabId();
+  return own === null ? stored.pinned === undefined : (stored.pinned ?? stored.tab) === own;
+};

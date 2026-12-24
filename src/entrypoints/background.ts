@@ -9,7 +9,7 @@ import { handleFetchText, isFetchTextRequest, verifiedPageOrigin } from "../lib/
 import { JSON_VIEWER_SCRIPT_IDS } from "../lib/json-viewer";
 import { installMockSession } from "../lib/mock-session";
 import { hasPermission } from "../lib/permissions";
-import { PENDING_ROUTE_KEY, type Route } from "../lib/panels";
+import { pendingRoute, type Route } from "../lib/panels";
 import { registerRecorder } from "../lib/recorder";
 import { registerRedirects } from "../lib/redirects-bg";
 import { defaults, FORGE_KEY, type ForgeSettings } from "../lib/forge";
@@ -37,10 +37,10 @@ function createMenus() {
   });
 }
 
-/** Opens the side panel on `route`. Must run synchronously inside the user gesture that triggered it. */
-function openPanel(windowId: number, route: Route) {
-  browser.sidePanel.open({ windowId }).catch(() => undefined);
-  browser.storage.session.set({ [PENDING_ROUTE_KEY]: route });
+/** Opens the side panel on `route`, asked for in `tab`. Must run synchronously inside the user gesture that triggered it. */
+function openPanel(tab: { id?: number; windowId: number }, route: Route) {
+  browser.sidePanel.open({ windowId: tab.windowId }).catch(() => undefined);
+  browser.storage.session.set(pendingRoute(route, tab.id));
 }
 
 const errorCounts = new Map<number, number>();
@@ -105,7 +105,7 @@ export default defineBackground(() => {
     if (message?.type === "devkit:forge")
       browser.scripting.executeScript({ target: { tabId: sender.tab.id }, files: ["/forge.js"] }).catch(() => undefined);
     if (message?.type === "devkit:review-open")
-      openPanel(sender.tab.windowId, {
+      openPanel(sender.tab, {
         panel: "code-review",
         params: { file: message.file ?? "", mode: message.mode, at: String(Date.now()), tab: String(sender.tab.id) },
       });
@@ -127,33 +127,32 @@ export default defineBackground(() => {
   browser.contextMenus.onClicked.addListener((info, tab) => {
     if (!tab?.windowId) return;
     if (info.menuItemId === MENU.selection)
-      openPanel(tab.windowId, {
+      openPanel(tab, {
         panel: "ask",
         params: { action: "review-selection", selection: info.selectionText ?? "", at: String(Date.now()) },
       });
-    else if (info.menuItemId === MENU.page)
-      openPanel(tab.windowId, { panel: "ask", params: { action: "summarize", at: String(Date.now()) } });
-    else if (info.menuItemId === MENU.jsonld) openPanel(tab.windowId, { panel: "jsonld" });
-    else if (info.menuItemId === MENU.headers) openPanel(tab.windowId, { panel: "headers" });
-    else if (info.menuItemId === MENU.element) openPanel(tab.windowId, { panel: "element", params: { pick: "1", at: String(Date.now()) } });
-    else if (info.menuItemId === MENU.report) openPanel(tab.windowId, { panel: "report" });
+    else if (info.menuItemId === MENU.page) openPanel(tab, { panel: "ask", params: { action: "summarize", at: String(Date.now()) } });
+    else if (info.menuItemId === MENU.jsonld) openPanel(tab, { panel: "jsonld" });
+    else if (info.menuItemId === MENU.headers) openPanel(tab, { panel: "headers" });
+    else if (info.menuItemId === MENU.element) openPanel(tab, { panel: "element", params: { pick: "1", at: String(Date.now()) } });
+    else if (info.menuItemId === MENU.report) openPanel(tab, { panel: "report" });
   });
 
   browser.commands.onCommand.addListener(async (command, tab) => {
     if (!tab?.id) return;
-    if (command === "open-side-panel") return openPanel(tab.windowId, { panel: "cache-actions" });
+    if (command === "open-side-panel") return openPanel(tab, { panel: "cache-actions" });
     const action = findAction(command);
     const ctx = actionContext(tab);
     if (!action || !ctx) return;
     const need = ctx.origin ? action.needs?.(ctx) : undefined;
     if ((action.needsPage && !ctx.origin) || (need && !(await hasPermission(need)))) {
       // Permissions can only be asked from a page: send the user to the panel where the button asks.
-      return openPanel(tab.windowId, { panel: "cache-actions" });
+      return openPanel(tab, { panel: "cache-actions" });
     }
     try {
       await action.run(ctx);
     } catch {
-      openPanel(tab.windowId, { panel: "cache-actions" });
+      openPanel(tab, { panel: "cache-actions" });
     }
   });
 

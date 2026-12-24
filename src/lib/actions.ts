@@ -262,7 +262,7 @@ export const ACTIONS: ActionDef[] = [
     run: async ({ tab }) => {
       // Opening the side panel needs the user gesture: call it before anything is awaited.
       browser.sidePanel.open({ windowId: tab.windowId }).catch(() => undefined);
-      await browser.storage.session.set(pendingRoute({ panel: "element", params: { pick: "1", at: String(Date.now()) } }));
+      await browser.storage.session.set(pendingRoute({ panel: "element", params: { pick: "1", at: String(Date.now()) } }, tab.id));
       return { message: "Click an element in the page (Esc cancels)." };
     },
   },
@@ -292,7 +292,7 @@ export const ACTIONS: ActionDef[] = [
     needsPage: true,
     run: async ({ tab }) => {
       browser.sidePanel.open({ windowId: tab.windowId }).catch(() => undefined);
-      await browser.storage.session.set(pendingRoute({ panel: "measure", params: { start: "1", at: String(Date.now()) } }));
+      await browser.storage.session.set(pendingRoute({ panel: "measure", params: { start: "1", at: String(Date.now()) } }, tab.id));
       return { message: "Hover the page to measure (Esc exits)." };
     },
   },

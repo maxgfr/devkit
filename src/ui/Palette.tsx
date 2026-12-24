@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { browser } from "wxt/browser";
 import { ACTIONS, CATEGORIES } from "../lib/actions";
-import { PANELS, PENDING_ROUTE_KEY, type Route } from "../lib/panels";
+import { PANELS, pendingRoute, type Route } from "../lib/panels";
 import { ToastProvider } from "./components";
 import { PageProvider, usePage, useRunAction } from "./page";
 
@@ -62,7 +62,7 @@ function PaletteInner() {
   /** Opens the side panel, on `route` when given, else on the view it showed last. */
   const openPanel = async (route?: Route) => {
     if (page.tab) await browser.sidePanel.open({ windowId: page.tab.windowId });
-    if (route) await browser.storage.session.set({ [PENDING_ROUTE_KEY]: route });
+    if (route) await browser.storage.session.set(pendingRoute(route, page.tab?.id));
     window.close();
   };
 

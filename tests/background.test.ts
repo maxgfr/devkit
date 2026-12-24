@@ -98,6 +98,16 @@ describe("updating devkit", () => {
   });
 });
 
+describe("a tool asked for from a page", () => {
+  it("is stored with the tab it was asked in, for a window pinned to that tab", async () => {
+    const tab = { id: 5, windowId: 1, url: "https://a.example/" };
+    await send({ type: "devkit:review-open", mode: "review" }, { id: "devkit", tab, frameId: 0, url: tab.url });
+    expect(fake.stored.session!.pendingRoute).toMatchObject({ panel: "code-review", tab: 5 });
+    fire("contextMenus.onClicked", { menuItemId: "devkit-headers" }, tab);
+    expect(fake.stored.session!.pendingRoute).toMatchObject({ panel: "headers", tab: 5 });
+  });
+});
+
 describe("toolbar badge", () => {
   const texts = (tabId: number) =>
     fake.calls
