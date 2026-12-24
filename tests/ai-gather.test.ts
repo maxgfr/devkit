@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeBrowser } from "wxt/testing/fake-browser";
 import { gatherContext } from "../src/lib/ai/gather";
+import { REPORT_HANDOFF_KEY } from "../src/lib/bug-report";
+import { ELEMENT_HANDOFF_KEY } from "../src/lib/element";
 
 const PIXEL = "data:image/jpeg;base64,AAAA";
 
@@ -30,5 +32,25 @@ describe("gatherContext: screenshot", () => {
     expect(capture).not.toHaveBeenCalled();
     expect(ctx.screenshot).toBeUndefined();
     expect(ctx.screenshotMissing).toMatch(/not the visible one/);
+  });
+});
+
+describe("gatherContext: picked element and bug report", () => {
+  const store = (url: string) =>
+    fakeBrowser.storage.session.set({
+      [ELEMENT_HANDOFF_KEY]: { tabId: 1, url, markdown: "the element", image: PIXEL, at: 1 },
+      [REPORT_HANDOFF_KEY]: { tabId: 1, url, markdown: "the report", image: PIXEL, at: 1 },
+    });
+
+  it("gives the ones of this page", async () => {
+    await store("https://app.test/a?x=1");
+    const ctx = await gatherContext(tab, ["element", "report"]);
+    expect(ctx).toMatchObject({ element: "the element", elementImage: PIXEL, report: "the report", reportImage: PIXEL });
+  });
+
+  it("leaves out the ones of the page the tab showed before", async () => {
+    await store("https://bank.test/account");
+    const ctx = await gatherContext(tab, ["element", "report"]);
+    expect(ctx).toEqual({ url: tab.url, title: "A" });
   });
 });

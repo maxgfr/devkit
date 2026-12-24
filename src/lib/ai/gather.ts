@@ -112,7 +112,7 @@ export async function gatherContext(
   if (want("element")) {
     const stored = await safe(() => browser.storage.session.get(ELEMENT_HANDOFF_KEY));
     const handoff = stored?.[ELEMENT_HANDOFF_KEY] as ElementHandoff | undefined;
-    if (handoff?.tabId === tabId) {
+    if (handoff?.tabId === tabId && sameDocument(handoff.url, url)) {
       ctx.element = handoff.markdown;
       ctx.elementImage = handoff.image;
     }
@@ -120,7 +120,7 @@ export async function gatherContext(
   if (want("report")) {
     const stored = await safe(() => browser.storage.session.get(REPORT_HANDOFF_KEY));
     const handoff = stored?.[REPORT_HANDOFF_KEY] as ReportHandoff | undefined;
-    if (handoff?.tabId === tabId) {
+    if (handoff?.tabId === tabId && sameDocument(handoff.url, url)) {
       ctx.report = handoff.markdown;
       ctx.reportImage = handoff.image;
     }
