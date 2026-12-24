@@ -552,7 +552,12 @@ export function Storage() {
   const toast = useToast();
   const [kind, setKind] = useState<"local" | "session">("local");
   const [filter, setFilter] = useState("");
-  const [editing, setEditing] = useState<{ key: string; value: string; isNew?: boolean } | null>(null);
+  type Edit = { key: string; value: string; isNew?: boolean };
+  // An edit belongs to the area it was opened from: not shown, nor saved, on another tab or site.
+  const target = `${page.tabId} ${page.origin} ${kind}`;
+  const [edit, setEdit] = useState<(Edit & { target: string }) | null>(null);
+  const editing = edit?.target === target ? edit : null;
+  const setEditing = (e: Edit | null) => setEdit(e && { ...e, target });
   const items = useInPage(readStorage, [kind]);
   const write = async (op: "set" | "remove" | "clear", key = "", value = "") => {
     if (page.tabId === undefined) return;

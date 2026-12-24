@@ -3,7 +3,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeBrowser } from "wxt/testing/fake-browser";
 import { PageProvider } from "../src/ui/page";
-import { Cookies } from "../src/ui/panels/cache";
+import { Cookies, Storage } from "../src/ui/panels/cache";
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -70,5 +70,45 @@ describe("Cookies", () => {
     await click(button("Save"));
     expect(cookies.remove).not.toHaveBeenCalled();
     expect(cookies.set).toHaveBeenCalledWith(expect.objectContaining({ name: "second", value: "second-value" }));
+  });
+});
+
+describe("Storage", () => {
+  const areas = new Map<string, Map<string, string>>();
+  const area = (tabId: number, kind: unknown) => {
+    const id = `${tabId} ${new URL(world.tab.url).host} ${kind}`;
+    return areas.get(id) ?? areas.set(id, new Map()).get(id)!;
+  };
+  beforeEach(() => {
+    areas.clear();
+    world.run = async (tabId, name, [kind, op, key, value]) => {
+      const s = area(tabId, kind);
+      if (name === "readStorage") return Array.from(s, ([k, v]) => ({ key: k, value: v }));
+      if (op === "set") s.set(key as string, value as string);
+      return undefined;
+    };
+  });
+  const goTo = async (tab: Partial<typeof world.tab>) => {
+    world.tab = { ...world.tab, ...tab };
+    await draw(Storage);
+  };
+
+  it("does not save the value being edited into another tab, site or area", async () => {
+    area(1, "local").set("cart", "of site A");
+    await draw(Storage);
+    await click(button("Edit", row("cart")));
+    expect(host.querySelector("textarea")!.value).toBe("of site A");
+    await goTo({ id: 2 });
+    expect(host.querySelector("textarea")).toBeNull();
+    await goTo({ id: 1, url: "https://b.test/" });
+    expect(host.querySelector("textarea")).toBeNull();
+    // Back on the site, the edit is still there.
+    await goTo({ url: "https://a.test/other" });
+    await click(button("Save"));
+    expect(
+      Array.from(areas.entries())
+        .filter(([, s]) => s.has("cart"))
+        .map(([id]) => id),
+    ).toEqual(["1 a.test local"]);
   });
 });
