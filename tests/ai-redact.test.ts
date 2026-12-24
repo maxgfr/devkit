@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { type DataDoc, renderDataContext } from "../src/lib/ai/data";
-import { isSensitiveKey, redactCsvLines, redactJson, redactKeyedText } from "../src/lib/ai/redact";
+import { isSensitiveKey, redactCsvLines, redactJson, redactKeyedText, redactText } from "../src/lib/ai/redact";
 import { redactGraphqlQuery, renderRequestContext } from "../src/lib/ai/request";
 import { sampleValue } from "../src/lib/data-ai";
 import { maskPii } from "../src/lib/datalayer";
@@ -12,6 +12,13 @@ describe("isSensitiveKey", () => {
     for (const k of ["x-api-key", "accessToken", "refresh_token", "client.secret", "cvv", "pin"]) expect(isSensitiveKey(k), k).toBe(true);
     for (const k of ["name", "id", "email", "passenger", "keyboard", "tokenizer", "author", "spinner"])
       expect(isSensitiveKey(k), k).toBe(false);
+  });
+
+  it("recognizes the numbered fields of sign-up and change-password forms", () => {
+    for (const k of ["password1", "password2", "newPassword2", "new_password1", "pwd2", "token2"]) expect(isSensitiveKey(k), k).toBe(true);
+    for (const k of ["auth0_domain", "address2", "password1_length"]) expect(isSensitiveKey(k), k).toBe(false);
+    expect(redactKeyedText("username=ada&password1=hunter2pw&password2=hunter2pw")).not.toContain("hunter2pw");
+    expect(redactText("https://x.test/join?user=ada&password1=hunter2pw")).toBe("https://x.test/join?user=ada&password1=[redacted]");
   });
 });
 

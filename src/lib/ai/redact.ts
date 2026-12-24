@@ -7,8 +7,9 @@ import { maskPii } from "../datalayer";
 import { mask } from "../security/secrets";
 import { setOwn } from "../utils/own";
 
+// A digit may follow the word: `password1` and `password2` of a sign-up form.
 const SENSITIVE_SEGMENT =
-  /(^|_)(password|passwd|pwd|pass|passcode|passphrase|secret|token|apikey|api_key|access_key|private_key|client_secret|authorization|auth|session|sessionid|sid|cookie|credential|credentials|otp|totp|mfa_code|pin|cvv|cvc|iban|jwt|ssn)(_|$)/;
+  /(^|_)(password|passwd|pwd|pass|passcode|passphrase|secret|token|apikey|api_key|access_key|private_key|client_secret|authorization|auth|session|sessionid|sid|cookie|credential|credentials|otp|totp|mfa_code|pin|cvv|cvc|iban|jwt|ssn)[1-9]?(_|$)/;
 const snake = (key: string) =>
   key
     .replace(/([a-z0-9])([A-Z])/g, "$1_$2")

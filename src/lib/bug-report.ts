@@ -179,7 +179,7 @@ function requestLine(e: RequestEntry, origin: string): string {
 /* Redaction */
 
 const SENSITIVE_PARAM =
-  /^(?:.*[_-])?(?:token|access_?token|id_?token|refresh_?token|api_?key|apikey|key|secret|client_?secret|password|passwd|pwd|pass|auth|authorization|sig|signature|session|sessionid|sid|code|jwt|credentials?|otp)$/i;
+  /^(?:.*[_-])?(?:token|access_?token|id_?token|refresh_?token|api_?key|apikey|key|secret|client_?secret|password|passwd|pwd|pass|auth|authorization|sig|signature|session|sessionid|sid|code|jwt|credentials?|otp)[1-9]?$/i;
 const URL_PARAM = /([?&;#])([\w.[\]-]{1,60})=([^&#\s"'<>`)\]]+)/g;
 
 export interface Redactor {
