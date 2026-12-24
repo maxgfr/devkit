@@ -36,6 +36,35 @@ describe("form and URL names", () => {
   });
 });
 
+describe("percent-encoded values", () => {
+  const variables = JSON.stringify({ input: { email: "ada", password: "hunter2pw" }, first: 10 });
+
+  it("masks the credentials of JSON held in a URL or a form field", () => {
+    // Chrome leaves the braces as they are in a query typed by hand, a client encodes them.
+    for (const encoded of [encodeURIComponent(variables), variables.replaceAll('"', "%22")]) {
+      const out = redactText(`GET https://x.test/graphql?operationName=Join&variables=${encoded}&v=2 HTTP/2`);
+      expect(out).not.toContain("hunter2pw");
+      expect(out).toMatch(/^GET https:\/\/x\.test\/graphql\?operationName=Join&variables=\S+&v=2 HTTP\/2$/);
+      expect(decodeURIComponent(out)).toContain('"email":"ada"');
+      expect(redactKeyedText(`data=${encoded}&page=2`)).not.toContain("hunter2pw");
+    }
+  });
+
+  it("masks the credentials of a URL held in another", () => {
+    const next = encodeURIComponent("https://app.test/cb?access_token=hunter2pw&tab=a");
+    expect(redactText(`https://x.test/go?next=${next}`)).not.toContain("hunter2pw");
+  });
+
+  it("leaves values without credentials as they are written", () => {
+    for (const url of [
+      `https://x.test/a?filter=${encodeURIComponent('{"id":12345678901234567890}')}`,
+      "https://x.test/a?data=%7B%22a%22%3A%zz",
+      "https://x.test/a?hash=YWJjZA%3D%3D&q=a+b%22",
+    ])
+      expect(redactText(url)).toBe(url);
+  });
+});
+
 describe("multipart bodies", () => {
   const body = (value: string) =>
     [

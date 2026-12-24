@@ -36,11 +36,34 @@ const isSensitiveList = (key: string): boolean => SENSITIVE_PLURAL.test(snake(ke
 const JWT_LIKE = /(?<![\w-])eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}(?![\w-])/g;
 const BEARER = /\b(Bearer|Basic)\s+([A-Za-z0-9._~+/=-]{12,})/g;
 
-/** Masks the secrets the scanner, the credential-named URL parameters and the JWT shape find in `text`. */
+// `variables=%7B%22password%22%3A…`, `next=https%3A%2F%2F…%3Ftoken%3D…`: a URL or form value that holds quotes or pairs.
+const ENCODED_VALUE = /(=)((?:[\w.!~*()+/:,[\]{}@$-]|%[0-9A-Fa-f]{2})*%(?:22|3D)(?:[\w.!~*()+/:,[\]{}@$-]|%[0-9A-Fa-f]{2})*)/gi;
+
+/** The value of `ENCODED_VALUE` with what it holds redacted, or as it is written when nothing is masked. */
+function redactEncoded(value: string): string {
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(value.replace(/\+/g, " "));
+  } catch {
+    return value;
+  }
+  let json: unknown;
+  try {
+    json = JSON.parse(decoded);
+  } catch {
+    const out = redactKeyedText(decoded);
+    return out === decoded ? value : encodeURIComponent(out);
+  }
+  const out = JSON.stringify(redactJson(json));
+  return out === JSON.stringify(json) ? value : encodeURIComponent(out);
+}
+
+/** Masks the secrets the scanner, the credential-named URL parameters (encoded values too) and the JWT shape find in `text`. */
 export function redactText(text: string): string {
   if (!text) return text;
-  return createRedactor(text)
-    .redact(text)
+  const decoded = text.replace(ENCODED_VALUE, (_all, eq: string, value: string) => `${eq}${redactEncoded(value)}`);
+  return createRedactor(decoded)
+    .redact(decoded)
     .replace(JWT_LIKE, (v) => mask(v))
     .replace(BEARER, (_w, scheme: string, v: string) => `${scheme} ${mask(v)}`);
 }
