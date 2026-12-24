@@ -99,9 +99,10 @@ export function BugReport() {
   const gathered = useAsync(async () => {
     if (!page.tab || !page.canScript) return null;
     const g = await gatherReport(page.tab, { screenshot: withShot });
-    return { ...g, at: Date.now() };
+    return { ...g, tabId, at: Date.now() };
   }, [tabId, page.url, page.canScript, withShot]);
-  const g = gathered.data ?? null;
+  // What was read of the page before is no report of this one.
+  const g = gathered.data?.tabId === tabId && gathered.data?.url === page.url ? gathered.data : null;
 
   // The live recording wins over the steps read with the rest.
   const steps = recorder?.steps ?? NO_STEPS;

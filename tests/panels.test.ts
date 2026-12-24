@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeBrowser } from "wxt/testing/fake-browser";
 import { PageProvider } from "../src/ui/page";
 import { Cookies, Storage } from "../src/ui/panels/cache";
+import { BugReport } from "../src/ui/panels/report";
 import { CacheStorageViewer, IndexedDbViewer } from "../src/ui/panels/databases";
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -11,6 +12,7 @@ import { CacheStorageViewer, IndexedDbViewer } from "../src/ui/panels/databases"
 /** The page the panel looks at, and what the functions run in it answer. */
 const world = vi.hoisted(() => ({
   tab: { id: 1, url: "https://a.test/", title: "A", windowId: 1 },
+  report: (async () => undefined) as (url: string) => Promise<unknown>,
   run: (async () => undefined) as (tabId: number, name: string, args: unknown[]) => Promise<unknown>,
 }));
 
@@ -22,6 +24,11 @@ vi.mock("../src/ui/hooks", async (original) => ({
 vi.mock("../src/lib/inject", async (original) => ({
   ...(await original<typeof import("../src/lib/inject")>()),
   runInTab: (tabId: number, func: { name: string }, args: unknown[] = []) => world.run(tabId, func.name, args),
+}));
+
+vi.mock("../src/lib/bug-report-gather", async (original) => ({
+  ...(await original<typeof import("../src/lib/bug-report-gather")>()),
+  gatherReport: (tab: { url: string }) => world.report(tab.url),
 }));
 
 let host: HTMLElement;
@@ -186,5 +193,27 @@ describe("IndexedDB and Cache Storage", () => {
     world.tab = { ...world.tab, url: "https://b.test/" };
     await draw(CacheStorageViewer);
     expect(read).toEqual(["https://a.test", "https://b.test"]);
+  });
+});
+
+describe("BugReport", () => {
+  it("does not hand over the report of the page the tab showed before", async () => {
+    world.run = async () => undefined;
+    let finish = () => {};
+    world.report = async (url) => {
+      if (url.startsWith("https://b.test")) await new Promise<void>((done) => (finish = done));
+      return { url, title: `Page ${url}`, missing: {} };
+    };
+    await draw(BugReport);
+    expect(button("Ask AI about it").disabled).toBe(false);
+    world.tab = { ...world.tab, url: "https://b.test/" };
+    await draw(BugReport);
+    // Page B is still being read: what is known is about page A.
+    expect(button("Ask AI about it").disabled).toBe(true);
+    expect(button("Copy for agent").disabled).toBe(true);
+    await act(async () => finish());
+    await click(button("Ask AI about it"));
+    const { bugReport } = await fakeBrowser.storage.session.get("bugReport");
+    expect(bugReport).toMatchObject({ url: "https://b.test/", markdown: expect.stringContaining("https://b.test/") });
   });
 });
