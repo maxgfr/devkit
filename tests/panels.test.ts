@@ -127,7 +127,10 @@ describe("IndexedDB and Cache Storage", () => {
   const store = { name: "carts", keyPath: "id", autoIncrement: false, count: 1, indexes: [] };
   /** The sites whose cache entries were listed. */
   let read: string[];
+  /** The last request that writes. */
+  let written: unknown;
   beforeEach(() => {
+    written = undefined;
     read = [];
     world.run = async (_tabId, name, [arg]) => {
       const { origin } = new URL(world.tab.url);
@@ -142,6 +145,7 @@ describe("IndexedDB and Cache Storage", () => {
       const record = { key: 1, primaryKey: 1, value: { id: 1, of: origin } };
       if (req.op === "list") return JSON.stringify({ supported: true, origin, databases: [{ name: "shop", version: 1, stores: [store] }] });
       if (req.op === "read") return JSON.stringify({ total: 1, records: [record] });
+      if (req.op !== "get") written = req;
       return JSON.stringify(record);
     };
   });
@@ -160,6 +164,20 @@ describe("IndexedDB and Cache Storage", () => {
     expect(host.querySelector("textarea")).toBeNull();
     await click(host.querySelector<HTMLElement>(".db-table button")!);
     expect(host.textContent).toContain("https://b.test");
+  });
+
+  it("adds the record, and never writes over another, when its key was changed", async () => {
+    await openEditor();
+    await click(button("Save"));
+    expect(written).toMatchObject({ op: "put" });
+    await click(button("Edit"));
+    const area = host.querySelector("textarea")!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(area, '{"id": 2}');
+      area.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await click(button("Save"));
+    expect(written).toMatchObject({ op: "add", value: { id: 2 } });
   });
 
   it("lists the entries of the site the tab shows, not of the one before", async () => {

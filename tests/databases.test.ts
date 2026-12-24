@@ -19,6 +19,7 @@ import {
   PREVIEW_LIMITS,
   prefixUpperBound,
   previewTagged,
+  recordWriteOp,
   shortUrl,
   storeExport,
   type Tagged,
@@ -244,6 +245,18 @@ describe("keys", () => {
     expect(inlineKeyProblem({ a: 1 }, ["a", "b"], false)).toMatch(/"b"/);
     expect(inlineKeyProblem("text", "id", true)).toMatch(/must be an object/);
     expect(inlineKeyProblem("anything", null, false)).toBeNull();
+  });
+
+  it("does not write over another record when an edit changes the key", () => {
+    expect(recordWriteOp({ id: 1, name: "new" }, "id", 1)).toBe("put");
+    expect(recordWriteOp({ id: 2, name: "new" }, "id", 1)).toBe("add");
+    expect(recordWriteOp({ id: "1" }, "id", 1)).toBe("add");
+    expect(recordWriteOp({ a: 1, b: { c: 2 } }, ["a", "b.c"], [1, 2])).toBe("put");
+    expect(recordWriteOp({ a: 1, b: { c: 3 } }, ["a", "b.c"], [1, 2])).toBe("add");
+    // Out-of-line keys are not in the value: the record edited is the one written.
+    expect(recordWriteOp({ id: 2 }, null, 1)).toBe("put");
+    // A new record.
+    expect(recordWriteOp({ id: 1 }, "id", null)).toBe("add");
   });
 
   it("describes key paths", () => {

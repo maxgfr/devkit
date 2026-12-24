@@ -27,6 +27,7 @@ import {
   parseKeyText,
   parseRecordText,
   previewTagged,
+  recordWriteOp,
   type RangeSpec,
   shortUrl,
   storeExport,
@@ -552,7 +553,7 @@ function RecordEditor({
               try {
                 const writeKey = askKey ? (key?.ok ? key.value : null) : inline ? null : editor.key;
                 const res = await idb<{ key: Tagged }>({
-                  op: adding ? "add" : "put",
+                  op: recordWriteOp(parsed.value, store.keyPath, editor.key),
                   db,
                   store: store.name,
                   key: writeKey,

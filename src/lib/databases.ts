@@ -256,6 +256,24 @@ export function keyPathText(keyPath: KeyPath): string {
   return keyPath || "(empty key path)";
 }
 
+/** What `path` (`user.id`) leads to in `value`, or undefined. */
+function atPath(value: Tagged, path: string): Tagged | undefined {
+  let at: Tagged | undefined = value;
+  for (const part of path ? path.split(".") : []) at = isObj(at) && !tagOf(at) ? at[part] : undefined;
+  return at;
+}
+
+/**
+ * How to write a record: `put` over the one being edited (`key`), else `add`, which IndexedDB refuses when the key is
+ * taken. An edit that changes an in-line key leads to another record, never to be written over.
+ */
+export function recordWriteOp(value: Tagged, keyPath: KeyPath, key: Tagged | null): "put" | "add" {
+  if (key === null) return "add";
+  if (keyPath === null) return "put";
+  const next = Array.isArray(keyPath) ? keyPath.map((p) => atPath(value, p)) : atPath(value, keyPath);
+  return JSON.stringify(next) === JSON.stringify(key) ? "put" : "add";
+}
+
 /**
  * Why `value` cannot go into a store whose key comes from `keyPath`, or null. A missing key is fine with
  * autoIncrement (IndexedDB generates it); otherwise each key path must lead to a valid key.
@@ -264,10 +282,7 @@ export function inlineKeyProblem(value: Tagged, keyPath: KeyPath, autoIncrement:
   if (keyPath === null) return null;
   const paths = Array.isArray(keyPath) ? keyPath : [keyPath];
   for (const path of paths) {
-    let at: Tagged | undefined = value;
-    for (const part of path ? path.split(".") : []) {
-      at = isObj(at) && !tagOf(at) ? at[part] : undefined;
-    }
+    const at = atPath(value, path);
     if (at === undefined || tagOf(at) === "undefined") {
       if (autoIncrement && !Array.isArray(keyPath)) {
         return isObj(value) && !tagOf(value) ? null : "With autoIncrement and a key path, the value must be an object.";
