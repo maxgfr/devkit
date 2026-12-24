@@ -157,7 +157,7 @@ export function IndexedDbViewer() {
       </Section>
       {db && store && data ? (
         <StoreView
-          key={`${db.name}\u0000${store.name}`}
+          key={`${page.origin}\u0000${db.name}\u0000${store.name}`}
           origin={data.origin}
           db={db.name}
           version={db.version}
@@ -623,7 +623,7 @@ export function CacheStorageViewer() {
       </Section>
       {current ? (
         <CacheView
-          key={current.name}
+          key={`${page.origin}\u0000${current.name}`}
           origin={page.origin}
           name={current.name}
           onDeleted={async () => {

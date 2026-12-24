@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeBrowser } from "wxt/testing/fake-browser";
 import { PageProvider } from "../src/ui/page";
 import { Cookies, Storage } from "../src/ui/panels/cache";
+import { CacheStorageViewer, IndexedDbViewer } from "../src/ui/panels/databases";
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -119,5 +120,53 @@ describe("Storage", () => {
     await click(button("Format JSON"));
     await click(button("Save"));
     expect(area(1, "local").get("order")).toBe('{\n  "id": 12345678901234567890,\n  "total": 10.5\n}');
+  });
+});
+
+describe("IndexedDB and Cache Storage", () => {
+  const store = { name: "carts", keyPath: "id", autoIncrement: false, count: 1, indexes: [] };
+  /** The sites whose cache entries were listed. */
+  let read: string[];
+  beforeEach(() => {
+    read = [];
+    world.run = async (_tabId, name, [arg]) => {
+      const { origin } = new URL(world.tab.url);
+      if (name === "cacheOp") {
+        const req = arg as { op: string };
+        if (req.op === "list") return [{ name: "pages", count: 1 }];
+        read.push(origin);
+        return { total: 0, entries: [] };
+      }
+      if (name !== "idbOp") return undefined;
+      const req = JSON.parse(arg as string) as { op: string };
+      const record = { key: 1, primaryKey: 1, value: { id: 1, of: origin } };
+      if (req.op === "list") return JSON.stringify({ supported: true, origin, databases: [{ name: "shop", version: 1, stores: [store] }] });
+      if (req.op === "read") return JSON.stringify({ total: 1, records: [record] });
+      return JSON.stringify(record);
+    };
+  });
+  const openEditor = async () => {
+    await draw(IndexedDbViewer);
+    await click(host.querySelector<HTMLElement>(".db-node")!);
+    await click(host.querySelector<HTMLElement>(".db-table button")!);
+    await click(button("Edit"));
+  };
+
+  it("closes the record being edited when the tab shows another site with the same database", async () => {
+    await openEditor();
+    expect(host.querySelector("textarea")!.value).toContain("https://a.test");
+    world.tab = { ...world.tab, url: "https://b.test/" };
+    await draw(IndexedDbViewer);
+    expect(host.querySelector("textarea")).toBeNull();
+    await click(host.querySelector<HTMLElement>(".db-table button")!);
+    expect(host.textContent).toContain("https://b.test");
+  });
+
+  it("lists the entries of the site the tab shows, not of the one before", async () => {
+    await draw(CacheStorageViewer);
+    await click(host.querySelector<HTMLElement>(".db-node")!);
+    world.tab = { ...world.tab, url: "https://b.test/" };
+    await draw(CacheStorageViewer);
+    expect(read).toEqual(["https://a.test", "https://b.test"]);
   });
 });
