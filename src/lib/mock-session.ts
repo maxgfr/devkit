@@ -190,9 +190,10 @@ async function onPaused(tabId: number, p: Paused) {
       await log(tabId, { ...base, outcome: "mocked", status: mock.status }, true);
     }
   } catch (e) {
-    // Chrome refused the answer (an invalid header value, the page went away): let it through.
-    await pass();
+    // Chrome refused the answer (an invalid header value, the page went away). The request fails, and the log
+    // says why: a call someone mocked, a DELETE for one, must never reach the real server instead.
     await log(tabId, { ...base, mockId: undefined, outcome: "error", error: `Mock not served: ${e instanceof Error ? e.message : e}` });
+    await send(tabId, "Fetch.failRequest", { requestId: p.requestId, errorReason: "Failed" }).catch(() => undefined);
   }
 }
 

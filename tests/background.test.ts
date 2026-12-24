@@ -1,5 +1,5 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { MOCK_MESSAGE } from "../src/lib/mocks";
+import { MOCK_MESSAGE, MOCKS_KEY, newMock, tabLogKey } from "../src/lib/mocks";
 import { REDIRECT_TRACE } from "../src/lib/redirects";
 
 // The service worker's listeners run against a stand-in for the whole extension API: every call resolves to
@@ -69,6 +69,33 @@ describe("API mocks", () => {
     const message = { type: MOCK_MESSAGE, op: "status", tabId: 3 };
     expect(await send(message, { id: "devkit", tab: { id: 3 }, frameId: 0, url: "https://evil.example/" })).toBeUndefined();
     expect(await send(message, PANEL)).toMatchObject({ ok: true });
+  });
+
+  it("never sends a mocked call to the real server, even when Chrome refuses the mock", async () => {
+    const tabId = 7;
+    const commands = () =>
+      fake.calls.filter((c) => c.path === "debugger.sendCommand" && String(c.args[1]).startsWith("Fetch.")).map((c) => c.args[1]);
+    fire("storage.onChanged", { [MOCKS_KEY]: { newValue: [newMock({ match: "/orders", method: "DELETE" })] } }, "local");
+    fake.overrides.set("debugger.sendCommand", async (_target, method) => {
+      if (method === "Fetch.fulfillRequest") throw new Error("Invalid header");
+    });
+    try {
+      expect(await send({ type: MOCK_MESSAGE, op: "start", tabId }, PANEL)).toMatchObject({ state: { on: true } });
+      fake.calls.length = 0;
+      const request = { url: "https://api.example/orders/1", method: "DELETE", headers: {} };
+      fire("debugger.onEvent", { tabId }, "Network.requestWillBeSent", { requestId: "n1", type: "Fetch", request });
+      fire("debugger.onEvent", { tabId }, "Fetch.requestPaused", { requestId: "f1", networkId: "n1", resourceType: "Fetch", request });
+      await settle();
+      expect(commands()).toEqual(["Fetch.fulfillRequest", "Fetch.failRequest"]);
+      // What Chrome then reports does not hide why.
+      fire("debugger.onEvent", { tabId }, "Network.loadingFailed", { requestId: "n1", errorText: "net::ERR_FAILED" });
+      await vi.waitFor(() =>
+        expect(fake.stored.session![tabLogKey(tabId)]).toMatchObject([{ outcome: "error", error: "Mock not served: Invalid header" }]),
+      );
+    } finally {
+      fake.overrides.delete("debugger.sendCommand");
+      await send({ type: MOCK_MESSAGE, op: "stop", tabId }, PANEL);
+    }
   });
 });
 

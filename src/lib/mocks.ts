@@ -434,7 +434,8 @@ export function upsertLog(log: MockLogEntry[], patch: Partial<MockLogEntry> & { 
   const prev = log[i]!;
   const keep = prev.outcome === "mocked" || prev.outcome === "failed";
   const next: MockLogEntry = { ...prev, ...patch, ...(keep && patch.outcome ? { outcome: prev.outcome } : {}) };
-  if (keep && patch.error && prev.outcome === "failed") next.error = prev.error ?? patch.error;
+  // The first reason is the useful one: Chrome then only adds net::ERR_FAILED.
+  if (patch.error && (prev.outcome === "failed" || prev.outcome === "error")) next.error = prev.error ?? patch.error;
   const out = log.slice();
   out[i] = next;
   return out;
