@@ -96,6 +96,8 @@ export interface PageContext {
   /** The axe-core audit, and the rule the developer asked about. */
   a11y?: { audit: Audit; focus?: string };
   screenshot?: string;
+  /** Why the screenshot asked for was not taken: the tab is not the one shown in its window. */
+  screenshotMissing?: string;
   /** The element picker's Markdown, and its crop (sent as the image when the model has vision). */
   element?: string;
   elementImage?: string;

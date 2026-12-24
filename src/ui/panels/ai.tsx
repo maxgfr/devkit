@@ -251,6 +251,10 @@ export function Ask({ params }: { params?: Record<string, string> }) {
     const firstTurn = history.length === 0 || ctxParts.length > 0;
     if (firstTurn && ctxParts.length && page.canScript) {
       const ctx = await gatherContext(page.tab, ctxParts, { selection });
+      if (ctx.screenshotMissing) {
+        setBusy(null);
+        return toast(`Nothing was sent, no screenshot of the page: ${ctx.screenshotMissing}.`, true);
+      }
       contextText = renderContext(ctx, ctxParts, budget);
       screenshot = ctx.screenshot ?? (capabilities.vision ? (ctx.elementImage ?? ctx.reportImage) : undefined);
     } else if (selection) {

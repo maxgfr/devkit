@@ -5,6 +5,7 @@ import { collectHeadings } from "../page/headings";
 import { loadAudit, runAxeAudit, saveAudit } from "../axe";
 import { fetchHeaders, securityReport } from "../headers";
 import { REPORT_HANDOFF_KEY, type ReportHandoff } from "../bug-report";
+import { captureViewport } from "../bug-report-gather";
 import { runInTab } from "../inject";
 import { ELEMENT_HANDOFF_KEY, type ElementHandoff } from "../element";
 import { analyzeJsonLd } from "../jsonld";
@@ -61,7 +62,7 @@ export async function gatherContext(
     want("perf") ? safe(() => runInTab(tabId, collectPerf)) : undefined,
     want("errors") ? safe(() => runInTab(tabId, readErrors, [], "MAIN")) : undefined,
     want("a11y") ? safe(() => readAudit(tabId, url)) : undefined,
-    want("screenshot") ? safe(() => browser.tabs.captureVisibleTab(tab.windowId, { format: "jpeg", quality: 75 })) : undefined,
+    want("screenshot") ? safe(() => captureViewport(tab, { format: "jpeg", quality: 75 })) : undefined,
     want("secrets") ? safe(() => readSecrets(tabId, url)) : undefined,
     want("libraries") ? safe(() => readLibraries(tabId, url)) : undefined,
     want("headings") ? safe(() => readHeadings(tabId, url)) : undefined,
@@ -106,7 +107,8 @@ export async function gatherContext(
   if (perf) ctx.perf = perf;
   if (errors) ctx.errors = errors.errors as CapturedError[];
   if (a11y) ctx.a11y = a11y;
-  if (screenshot) ctx.screenshot = screenshot;
+  if (screenshot?.image) ctx.screenshot = screenshot.image;
+  else if (want("screenshot")) ctx.screenshotMissing = screenshot?.reason ?? "the capture failed";
   if (want("element")) {
     const stored = await safe(() => browser.storage.session.get(ELEMENT_HANDOFF_KEY));
     const handoff = stored?.[ELEMENT_HANDOFF_KEY] as ElementHandoff | undefined;

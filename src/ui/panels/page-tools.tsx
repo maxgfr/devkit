@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { browser } from "wxt/browser";
 import { ACTIONS } from "../../lib/actions";
+import { captureViewport } from "../../lib/bug-report-gather";
 import { claimDebugger, type DebuggerUser, releaseDebugger } from "../../lib/debugger";
 import { runInTab } from "../../lib/inject";
 import { fillForms } from "../../lib/page/forms";
@@ -289,7 +290,9 @@ export function Screenshot() {
     setBusy(true);
     setError(null);
     try {
-      setShot(await browser.tabs.captureVisibleTab(page.tab.windowId, { format: "png" }));
+      const { image, reason } = await captureViewport(page.tab);
+      if (!image) throw new Error(`No capture: ${reason}.`);
+      setShot(image);
     } catch (e) {
       setError(e);
     } finally {

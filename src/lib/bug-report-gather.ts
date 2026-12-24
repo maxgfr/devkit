@@ -51,12 +51,15 @@ async function blobToDataUrl(blob: Blob): Promise<string> {
   return `data:${blob.type};base64,${btoa(bin)}`;
 }
 
-/** The visible part of the tab as a PNG, when the tab is the one shown in its window. */
-export async function captureViewport(tab: GatherTab): Promise<{ image?: string; reason?: string }> {
+/** The visible part of the tab (a PNG by default), when the tab is the one shown in its window. */
+export async function captureViewport(
+  tab: Pick<GatherTab, "id" | "windowId">,
+  options: { format: "png" | "jpeg"; quality?: number } = { format: "png" },
+): Promise<{ image?: string; reason?: string }> {
   const [active] = await browser.tabs.query({ active: true, windowId: tab.windowId });
   if (active?.id !== tab.id) return { reason: "the tab is not the visible one in its window" };
   try {
-    return { image: await browser.tabs.captureVisibleTab(tab.windowId, { format: "png" }) };
+    return { image: await browser.tabs.captureVisibleTab(tab.windowId, options) };
   } catch (e) {
     return { reason: e instanceof Error ? e.message : String(e) };
   }
