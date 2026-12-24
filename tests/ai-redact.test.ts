@@ -172,6 +172,18 @@ describe("data page Ask AI: credentials", () => {
     expect(ctx.text).toContain('"visits": 3');
   });
 
+  const csvText = (text: string, format: "csv" | "tsv" = "csv") =>
+    renderDataContext({ url: `https://x.test/u.${format}`, format, contentType: `text/${format}`, text }, 60_000).text;
+
+  it("masks the columns of a CSV split on semicolons or bars, like the viewer reads it", () => {
+    for (const d of [";", "|"]) {
+      const out = csvText([`user${d}password${d}name`, `ada${d}hunter2pw${d}Ada`, `bob${d}s3cretpass${d}Bob`].join("\n"));
+      expect(out).toContain(`user${d}password${d}name`);
+      expect(out).not.toMatch(/hunter2pw|s3cretpass/);
+      expect(out).toMatch(/^ada.*Ada$/m);
+    }
+  });
+
   it("masks CSV columns named like credentials, and JSON Lines values", () => {
     const csv = renderDataContext(
       { url: "https://x.test/u.csv", format: "csv", contentType: "text/csv", text: "user,password\nada,hunter2hunter2\n" },

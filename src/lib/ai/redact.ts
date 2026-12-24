@@ -4,6 +4,7 @@
 // data page (viewer) AI tools.
 import { createRedactor, paramName } from "../bug-report";
 import { maskPii } from "../datalayer";
+import type { Delimiter } from "../formats/csv";
 import { mask } from "../security/secrets";
 import { setOwn } from "../utils/own";
 
@@ -206,7 +207,7 @@ const fieldValue = (raw: string) => {
  * CSV or TSV lines (the first one the header) with the cells of credential-named columns masked.
  * Fields are split per line: a quoted field spanning lines is read as best it can be.
  */
-export function redactCsvLines(lines: string[], delimiter: "," | "\t"): string[] {
+export function redactCsvLines(lines: string[], delimiter: Delimiter): string[] {
   if (!lines.length) return lines;
   const header = rawFields(lines[0]!, delimiter).map(fieldValue);
   const sensitive = new Set(header.flatMap((h, i) => (isSensitiveKey(h) ? [i] : [])));

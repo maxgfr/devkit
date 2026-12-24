@@ -4,6 +4,7 @@
 import { createRedactor } from "../bug-report";
 import { type DataSnapshot, sampleValue } from "../data-ai";
 import { FORMAT_LABELS } from "../data-viewer";
+import { sniffDelimiter } from "../formats/csv";
 import { formatSize } from "../json-viewer";
 import { inferShape, type Shape, shapeToJsonSchema, shapeToTypeScript, shapeToZod } from "../utils/schema";
 import { parseQuery, QUERY_GRAMMAR } from "../viewer/query";
@@ -215,7 +216,8 @@ function sampleSection(doc: DataDoc, t: Trim): Sample {
     const shown = all.slice(0, t.csvRows + 1);
     const more = all.length - shown.length;
     // Columns named like credentials, secrets and personal data masked on the whole lines, then lines cut.
-    const safe = redactCsvLines(shown, format === "tsv" ? "\t" : ",").map((l) => cut(redactKeyedText(l, { pii: true }), t.string * 3));
+    const delimiter = sniffDelimiter(text, format === "tsv") ?? (format === "tsv" ? "\t" : ",");
+    const safe = redactCsvLines(shown, delimiter).map((l) => cut(redactKeyedText(l, { pii: true }), t.string * 3));
     const trimmed = more > 0 || shown.some((l) => l.length > t.string * 3);
     const body = safe.join("\n");
     const masked = safe.some((l, i) => l !== cut(shown[i]!, t.string * 3));
