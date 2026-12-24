@@ -280,7 +280,12 @@ export function Cookies() {
     >
       <ErrorText error={cookies.error} />
       {editing ? (
-        <CookieForm cookie={editing} onCancel={() => setEditing(null)} onSave={(c) => save(c, editing.name ? editing : undefined)} />
+        <CookieForm
+          key={cookieKey(editing)}
+          cookie={editing}
+          onCancel={() => setEditing(null)}
+          onSave={(c) => save(c, editing.name ? editing : undefined)}
+        />
       ) : null}
       {list.length ? (
         <details className="cookie-audit" open={audit.bad > 0}>
