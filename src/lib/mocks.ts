@@ -184,7 +184,7 @@ export function bodyWarning(mock: Mock): string | null {
 
 export function prettyJson(text: string): string | null {
   const parsed = parseJson(text);
-  return parsed.ok ? (jsonText(parsed.value, 2) ?? null) : null;
+  return parsed.ok ? (jsonText(parsed.value, 2, parsed.written) ?? null) : null;
 }
 
 /** CDP `Fetch.RequestPattern` glob (`*`, `?`, `\` escapes) that pre-filters requests for a mock. */

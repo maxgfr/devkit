@@ -41,6 +41,12 @@ export function writtenNumber(holder: unknown, key: string | number): string | u
   return holder !== null && typeof holder === "object" ? written.get(holder)?.get(String(key)) : undefined;
 }
 
+/** The text of a document that is only a number, when JavaScript changes it: no object holds that one. */
+export function writtenDocument(text: string, value: unknown): string | undefined {
+  const source = text.trim();
+  return typeof value === "number" && significant(source) !== significant(String(value)) ? source : undefined;
+}
+
 /** For a copy of `from` with the same keys (sorted, filtered): keeps what is known of its numbers. */
 export function keepWritten<T extends object>(from: object, to: T): T {
   const known = written.get(from);
@@ -61,8 +67,9 @@ export function hasWritten(value: unknown): boolean {
   return false;
 }
 
-/** `JSON.stringify`, with the numbers as the document writes them. */
-export function jsonText(value: unknown, indent?: number): string | undefined {
+/** `JSON.stringify`, with the numbers as the document writes them. `document` is what `writtenDocument` gave for it. */
+export function jsonText(value: unknown, indent?: number, document?: string): string | undefined {
+  if (document !== undefined) return document;
   const { rawJSON } = JSON as unknown as { rawJSON?: (text: string) => unknown };
   if (!rawJSON) return JSON.stringify(value, null, indent);
   const replacer = function (this: object, key: string, v: unknown) {

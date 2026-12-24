@@ -167,6 +167,13 @@ describe("JSON tools", () => {
     // The value itself stays a plain one.
     expect((value as { b: { id: number } }).b.id).toBe(12345678901234567000);
   });
+  it("keeps every digit of a document that is only a number", () => {
+    const parsed = parseJson(" 12345678901234567890\n");
+    expect(parsed.written).toBe("12345678901234567890");
+    expect(jsonText(parsed.value, 2, parsed.written)).toBe("12345678901234567890");
+    expect(prettyJson("12345678901234567890")).toBe("12345678901234567890");
+    for (const text of ["42", "1.50", '"12345678901234567890"', "[12345678901234567890]"]) expect(parseJson(text).written).toBeUndefined();
+  });
   it("derives TypeScript types and paths", () => {
     const ts = toTypeScript({ id: 1, tags: ["a"], owner: { name: "x" } });
     expect(ts).toContain("interface Root {");

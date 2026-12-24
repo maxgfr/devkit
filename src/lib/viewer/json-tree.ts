@@ -49,7 +49,8 @@ export function itemPath(path: string): { index: number; path: string } | null {
   return m ? { index: Number(m[1]), path: `$${m[2]}` } : null;
 }
 
-export function createJsonTree(ctx: ViewCtx, value: unknown, items?: RootItems): Body {
+/** `written`: the text of a document that is only a number, when JavaScript rounds it. */
+export function createJsonTree(ctx: ViewCtx, value: unknown, items?: RootItems, written?: string): Body {
   const { el, button, view } = ctx;
   let filter: FilterResult | null = null;
   let budget = Number.POSITIVE_INFINITY;
@@ -191,7 +192,7 @@ export function createJsonTree(ctx: ViewCtx, value: unknown, items?: RootItems):
     view.replaceChildren();
     budget = Number.POSITIVE_INFINITY;
     const tree = el("div", "tree");
-    rootCtl = buildNode(null, value, "$", 0, false);
+    rootCtl = buildNode(null, value, "$", 0, false, written);
     tree.append(rootCtl.el);
     view.append(tree);
     if (filter && !filter.count) view.append(el("p", "empty", "No key or value matches the filter."));
@@ -224,7 +225,7 @@ export function createJsonTree(ctx: ViewCtx, value: unknown, items?: RootItems):
   return {
     render,
     filter(query) {
-      filter = filterJson(value, query);
+      filter = filterJson(value, query, written);
       render();
       return filter ? filter.count : null;
     },

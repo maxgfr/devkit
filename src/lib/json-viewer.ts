@@ -105,7 +105,7 @@ export interface FilterResult {
  * primitive values as displayed: strings without quotes, numbers, `true`, `null`). Null when the
  * query is empty.
  */
-export function filterJson(value: unknown, query: string): FilterResult | null {
+export function filterJson(value: unknown, query: string, written?: string): FilterResult | null {
   const q = query.trim().toLowerCase();
   if (!q) return null;
   const visible = new Set<string>();
@@ -123,7 +123,7 @@ export function filterJson(value: unknown, query: string): FilterResult | null {
     const next = [...ancestors, path];
     for (const [k, child] of entriesOf(v)) walk(child, childPath(path, k), k, next, writtenNumber(v, k));
   };
-  walk(value, "$", null, []);
+  walk(value, "$", null, [], written);
   return { visible, matched, count: matched.size };
 }
 

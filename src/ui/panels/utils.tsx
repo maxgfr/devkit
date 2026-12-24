@@ -37,9 +37,9 @@ export function Json() {
   const out = !parsed?.ok
     ? ""
     : view === "pretty"
-      ? (jsonText(value, 2) ?? "")
+      ? (jsonText(value, 2, parsed.written) ?? "")
       : view === "min"
-        ? (jsonText(value) ?? "")
+        ? (jsonText(value, undefined, parsed.written) ?? "")
         : view === "ts"
           ? toTypeScript(value)
           : view === "schema"
@@ -47,7 +47,7 @@ export function Json() {
             : view === "zod"
               ? shapeToZod(inferShape(value))
               : view === "paths"
-                ? jsonPaths(value).join("\n")
+                ? jsonPaths(value, "$", parsed.written).join("\n")
                 : "";
   return (
     <Section
@@ -99,16 +99,16 @@ export function Json() {
               <input type="checkbox" checked={sorted} onChange={(e) => setSorted(e.target.checked)} /> Sort keys
             </label>
             <span className="grow" />
-            <Button size="small" onClick={() => setText(jsonText(value, 2) ?? "")}>
+            <Button size="small" onClick={() => setText(jsonText(value, 2, parsed.written) ?? "")}>
               Format input
             </Button>
-            <Button size="small" onClick={() => download("data.json", jsonText(value, 2) ?? "")}>
+            <Button size="small" onClick={() => download("data.json", jsonText(value, 2, parsed.written) ?? "")}>
               Download
             </Button>
           </div>
           {view === "tree" ? (
             <div className="tree card">
-              <JsonTree value={value} />
+              <JsonTree value={value} written={parsed.written} />
             </div>
           ) : (
             <Code text={out} />

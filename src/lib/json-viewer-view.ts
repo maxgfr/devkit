@@ -177,7 +177,7 @@ interface FormatModel {
   body(ctx: ViewCtx): Body & { controls?: HTMLElement[] };
 }
 
-const pretty = (value: unknown) => jsonText(value, 2) ?? "null";
+const pretty = (value: unknown, written?: string) => jsonText(value, 2, written) ?? "null";
 
 const ROUNDED = {
   tone: "info" as const,
@@ -199,7 +199,7 @@ function buildModel(format: DataFormat, source: PageSource, url: string): Format
       ...tree,
       ok: parsed.ok,
       ...(parsed.ok
-        ? hasWritten(parsed.value)
+        ? parsed.written !== undefined || hasWritten(parsed.value)
           ? { banner: ROUNDED }
           : {}
         : {
@@ -210,11 +210,17 @@ function buildModel(format: DataFormat, source: PageSource, url: string): Format
               detail: parsed.line && parsed.error ? ` (${parsed.error})` : "",
             },
           }),
-      copy: parsed.ok ? { title: "Copy the JSON, indented", done: "Copied the JSON, indented.", text: () => pretty(parsed.value) } : raw,
-      download: { name: downloadName(url), type: "application/json", text: () => (parsed.ok ? pretty(parsed.value) : text) },
+      copy: parsed.ok
+        ? { title: "Copy the JSON, indented", done: "Copied the JSON, indented.", text: () => pretty(parsed.value, parsed.written) }
+        : raw,
+      download: {
+        name: downloadName(url),
+        type: "application/json",
+        text: () => (parsed.ok ? pretty(parsed.value, parsed.written) : text),
+      },
       value: parsed.value,
       tools: parsed.ok,
-      body: (ctx) => createJsonTree(ctx, parsed.value),
+      body: (ctx) => createJsonTree(ctx, parsed.value, undefined, parsed.written),
     };
   }
   if (format === "yaml") {

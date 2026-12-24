@@ -1,9 +1,11 @@
-import { keepWritten, parseExact, writtenNumber } from "./json-exact";
+import { keepWritten, parseExact, writtenDocument, writtenNumber } from "./json-exact";
 import { inferShape, shapeToTypeScript } from "./schema";
 
 export interface JsonResult {
   ok: boolean;
   value?: unknown;
+  /** The number the document writes, when it is only that and JavaScript changes it. */
+  written?: string;
   error?: string;
   line?: number;
   column?: number;
@@ -34,7 +36,9 @@ export function lineColumn(text: string, position: number): { line: number; colu
 /** The parsed value, or where it fails. Write it with `jsonText`: long numbers keep the digits of the document. */
 export function parseJson(text: string): JsonResult {
   try {
-    return { ok: true, value: parseExact(text) };
+    const value = parseExact(text);
+    const written = writtenDocument(text, value);
+    return written === undefined ? { ok: true, value } : { ok: true, value, written };
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
     const lc = /line (\d+) column (\d+)/.exec(message);

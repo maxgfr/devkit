@@ -44,6 +44,17 @@ describe("data viewer: numbers JavaScript rounds", () => {
     expect(node("$.id")).not.toBeNull();
     expect(node("$.n")).toBeNull();
   });
+  it("shows and copies a document that is only such a number as it is written", async () => {
+    expect(mountText("12345678901234567890", "application/json")).toBe("tree");
+    expect(node("$")!.querySelector(".n")!.textContent).toBe("12345678901234567890");
+    expect($(".banner")!.textContent).toContain("shown and copied as written");
+    const writeText = vi.fn(async () => undefined);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    btn("Copy").click();
+    await vi.waitFor(() => expect(writeText).toHaveBeenCalledWith("12345678901234567890"));
+    filter("4567890");
+    expect($(".empty")).toBeNull();
+  });
   it("says nothing about the other documents", () => {
     mountText('{"id":1234567890123456,"s":"12345678901234567890"}', "application/json");
     expect($(".banner")!.hidden).toBe(true);
