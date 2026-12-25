@@ -230,3 +230,7 @@ A release builds the zip with that version, scans it again, publishes it as a Gi
 and, once the Chrome Web Store variables and secrets are set, uploads it to the store and submits it for review.
 The version lives in the git tags; `package.json` is not bumped. Store listing texts, images and
 the API setup are in [`store/`](store/README.md).
+
+## License
+
+[MIT](LICENSE)
